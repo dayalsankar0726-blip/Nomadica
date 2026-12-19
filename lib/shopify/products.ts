@@ -1,6 +1,10 @@
+import { listHandles } from '@/lib/content/shop-lists';
 import { ShopifyStorefrontClient } from './client';
 import { STOREFRONT_QUERIES } from './queries';
-import { MOCK_COLLECTIONS, MOCK_PRODUCTS, formatCollectionGraphQL, formatProductGraphQL, type MockProduct } from '@/utils/mockData';
+import type { SampleProductNode } from '@/utils/mockData';
+import {
+  sampleCollectionByHandle, sampleProductByHandle, sampleProductById, sampleProductNodes,
+} from '@/lib/content/demo-catalog';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 import { getEnvironment } from '@/utils/env';
 
@@ -50,13 +54,9 @@ export async function getProductByHandle(handle: string) {
     console.error(`Failed to fetch live product handle ${handle}:`, error);
   }
 
-  // Sample products are for local development only.
+  // Sample products: local development (the demo dashboard's shop) or the demo preview.
   if (!catalogSamplesAllowed()) return null;
-  const mockProduct = MOCK_PRODUCTS.find(p => p.handle === handle);
-  if (mockProduct) {
-    return formatProductGraphQL(mockProduct);
-  }
-  return null;
+  return sampleProductByHandle(handle);
 }
 
 /** The handle for a product ID (old /shop/product-details?id= links), or null. */
@@ -69,7 +69,7 @@ export async function getProductHandleById(id: string): Promise<string | null> {
     console.error(`Failed to look up product ${id}:`, error);
   }
   if (!catalogSamplesAllowed()) return null;
-  return MOCK_PRODUCTS.find((p) => p.id === id)?.handle ?? null;
+  return sampleProductById(id)?.handle ?? null;
 }
 
 /**
@@ -86,12 +86,12 @@ export async function getProductRecommendations(productId: string, limit = 8): P
     console.error(`Failed to fetch recommendations for ${productId}:`, error);
   }
   if (!catalogSamplesAllowed() || isStoreConfigured()) return [];
-  const current = MOCK_PRODUCTS.find((p) => p.id === productId);
+  const current = sampleProductById(productId);
   if (!current) return [];
-  const related = MOCK_PRODUCTS.filter(
+  const related = sampleProductNodes().filter(
     (p) => p.id !== current.id && (p.category === current.category || p.productType === current.productType),
   );
-  return related.slice(0, limit).map(formatProductGraphQL);
+  return related.slice(0, limit);
 }
 
 /**
@@ -118,10 +118,9 @@ export async function getCollectionByHandle(
   }
   // Sample collections are for local development without a store only.
   if (!catalogSamplesAllowed() || isStoreConfigured()) return null;
-  const mock = MOCK_COLLECTIONS.find((c) => c.handle === handle);
-  if (!mock) return null;
-  const formatted = formatCollectionGraphQL(mock);
-  return { ...formatted, products: { ...formatted.products, pageInfo: { hasNextPage: false, endCursor: null } } };
+  const sample = sampleCollectionByHandle(handle);
+  if (!sample) return null;
+  return { ...sample, products: { ...sample.products, pageInfo: { hasNextPage: false, endCursor: null } } };
 }
 
 // ---------------------------------------------------------------------------
@@ -151,11 +150,6 @@ export interface ProductPage {
   source?: 'collection' | 'sorted';
 }
 
-/** Collection handles the store may use for these lists. */
-const LIST_COLLECTIONS: Record<ListingKind, string[]> = {
-  new: ['new-arrivals', 'new-arrival', 'new'],
-  best: ['best-sellers', 'bestsellers', 'best-seller'],
-};
 
 const PRODUCT_SORT_KEYS = new Set(['TITLE', 'PRODUCT_TYPE', 'VENDOR', 'UPDATED_AT', 'CREATED_AT', 'BEST_SELLING', 'PRICE', 'ID', 'RELEVANCE']);
 const COLLECTION_SORT_KEYS = new Set(['TITLE', 'PRICE', 'BEST_SELLING', 'CREATED', 'ID', 'MANUAL', 'COLLECTION_DEFAULT', 'RELEVANCE']);
@@ -181,7 +175,7 @@ export async function fetchProductPage(req: ProductPageRequest): Promise<Product
 
   if (client) {
     // A named collection (or the store's "new arrivals" / "best sellers" collection).
-    const handles = req.collection ? [req.collection] : req.list ? LIST_COLLECTIONS[req.list] : [];
+    const handles = req.collection ? [req.collection] : req.list ? listHandles(req.list) : [];
     for (const handle of handles) {
       const sortKey = req.sortKey && COLLECTION_SORT_KEYS.has(req.sortKey)
         ? req.sortKey
@@ -222,31 +216,51 @@ export async function fetchProductPage(req: ProductPageRequest): Promise<Product
   return mockProductPage(req, first);
 }
 
-/** Sample-mode listing with the same paging contract (cursor = offset). */
+/**
+ * Sample-mode listing with the same paging contract (cursor = offset). In local development
+ * the products are the demo dashboard's shop (lib/content/demo-catalog.ts).
+ */
 function mockProductPage(req: ProductPageRequest, first: number): ProductPage {
-  let items: MockProduct[] = [...MOCK_PRODUCTS];
+  let items: SampleProductNode[] = sampleProductNodes();
   let collection: ProductPage['collection'];
+  // Like the live store: a "new arrivals" / "best sellers" collection takes over the list.
+  const listSample = !req.collection && req.list
+    ? listHandles(req.list).map((h) => sampleCollectionByHandle(h)).find(Boolean) ?? null
+    : null;
+  if (listSample) {
+    const ids = new Set(listSample.products.edges.map((e) => e.node.id));
+    const order = listSample.products.edges.map((e) => e.node.id);
+    items = items.filter((p) => ids.has(p.id)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    const offset = Math.max(parseInt(req.after ?? '0', 10) || 0, 0);
+    const slice = items.slice(offset, offset + first);
+    const next = offset + first;
+    return {
+      products: { edges: slice.map((node) => ({ node })), pageInfo: { hasNextPage: next < items.length, endCursor: next < items.length ? String(next) : null } },
+      collection: { title: listSample.title, handle: listSample.handle, description: listSample.description },
+      source: 'collection',
+    };
+  }
   if (req.collection) {
-    const mock = MOCK_COLLECTIONS.find((c) => c.handle === req.collection);
-    if (!mock) return { products: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } }, collection: null };
-    const formatted = formatCollectionGraphQL(mock);
-    const ids = new Set(formatted.products.edges.map((e: any) => e.node.id));
+    const sample = sampleCollectionByHandle(req.collection);
+    if (!sample) return { products: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } }, collection: null };
+    const ids = new Set(sample.products.edges.map((e) => e.node.id));
     items = items.filter((p) => ids.has(p.id));
-    collection = { title: mock.title, handle: mock.handle, description: mock.description };
+    collection = { title: sample.title, handle: sample.handle, description: sample.description };
   }
   if (req.query) {
     const words = req.query.toLowerCase().replace(/\*/g, '').split(/\s+/).filter(Boolean);
     items = items.filter((p) => {
-      const text = `${p.name} ${p.category} ${p.productType ?? ''} ${p.description}`.toLowerCase();
+      const text = `${p.title} ${p.category} ${p.productType} ${p.description} ${(p.tags ?? []).join(' ')}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
   }
-  const time = (p: MockProduct) => new Date(p.createdAt ?? 0).getTime();
+  const time = (p: SampleProductNode) => new Date(p.createdAt ?? 0).getTime();
   const key = req.sortKey ?? (req.list === 'new' ? 'CREATED_AT' : req.list === 'best' ? 'BEST_SELLING' : undefined);
   const reverse = req.sortKey ? !!req.reverse : req.list === 'new';
   if (key === 'PRICE') items.sort((a, b) => a.price - b.price);
   if (key === 'CREATED_AT' || key === 'CREATED') items.sort((a, b) => time(a) - time(b));
   if (key === 'BEST_SELLING') items.sort((a, b) => b.reviews - a.reviews);
+  if (key === 'TITLE') items.sort((a, b) => a.title.localeCompare(b.title));
   if (reverse) items.reverse();
 
   const offset = Math.max(parseInt(req.after ?? '0', 10) || 0, 0);
@@ -254,7 +268,7 @@ function mockProductPage(req: ProductPageRequest, first: number): ProductPage {
   const next = offset + first;
   return {
     products: {
-      edges: slice.map((p) => ({ node: formatProductGraphQL(p) })),
+      edges: slice.map((node) => ({ node })),
       pageInfo: { hasNextPage: next < items.length, endCursor: next < items.length ? String(next) : null },
     },
     collection,
@@ -359,7 +373,32 @@ export async function getAllStorefrontProducts(first: number = 50) {
   }
   // Sample products in local development without a store, so colour swatches work there too.
   if (catalogSamplesAllowed() && !isStoreConfigured()) {
-    return MOCK_PRODUCTS.slice(0, first).map((p) => ({ node: formatProductGraphQL(p) }));
+    return sampleProductNodes().slice(0, first).map((node) => ({ node }));
   }
   return [];
+}
+
+/** Shopify product ids look like gid://shopify/Product/123; demo ids may be plain numbers. */
+const PRODUCT_ID = /^(gid:\/\/shopify\/Product\/)?\d{1,20}$/;
+
+/**
+ * Hand-picked products (home page sections), in the order given. Products that were deleted
+ * or hidden since they were picked are skipped. At most 24.
+ */
+export async function fetchProductsByIds(ids: string[]): Promise<ProductPage> {
+  const wanted = [...new Set(ids.filter((id) => PRODUCT_ID.test(id)))].slice(0, 24);
+  const empty = { products: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } };
+  if (wanted.length === 0) return empty;
+
+  const client = storefront();
+  if (client) {
+    const gids = wanted.map((id) => (id.startsWith('gid://') ? id : `gid://shopify/Product/${id}`));
+    const data: { nodes?: Array<{ id?: string } | null> } | null = await request(STOREFRONT_QUERIES.GET_PRODUCTS_BY_IDS, { ids: gids });
+    const nodes = (data?.nodes ?? []).filter((n): n is { id: string } => !!n?.id);
+    return { products: { edges: nodes.map((node) => ({ node })), pageInfo: { hasNextPage: false, endCursor: null } } };
+  }
+
+  if (!catalogSamplesAllowed()) throw new Error('Store is not configured');
+  const nodes = wanted.map((id) => sampleProductById(id)).filter((n): n is SampleProductNode => n !== null);
+  return { products: { edges: nodes.map((node) => ({ node })), pageInfo: { hasNextPage: false, endCursor: null } } };
 }

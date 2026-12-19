@@ -1,7 +1,7 @@
 // app/api/products/[id]/route.ts
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_PRODUCTS, formatProductGraphQL } from '@/utils/mockData';
+import { sampleProductById } from '@/lib/content/demo-catalog';
 import { NextResponse } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 
@@ -69,13 +69,11 @@ export async function GET(
     return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
   }
 
-  // Fallback to mock product
-  const product = MOCK_PRODUCTS.find(p => p.id === id);
+  // Sample product (in local development: the demo dashboard's shop, published ones only)
+  const product = sampleProductById(id);
   if (!product) {
     return NextResponse.json({ error: 'Product not found' }, { status: 404 });
   }
 
-  return NextResponse.json({
-    product: formatProductGraphQL(product)
-  });
+  return NextResponse.json({ product });
 }

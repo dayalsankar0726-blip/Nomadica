@@ -6,6 +6,17 @@ import { cookies } from 'next/headers';
 import { NextResponse, NextRequest } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 
+/** A line item as sent by the storefront when creating a cart. */
+interface CartLineInput {
+  merchandiseId?: string;
+  variantId?: string;
+  quantity: number;
+  price?: number;
+  productTitle?: string;
+  title?: string;
+  image?: string;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const { lineItems } = await request.json();
@@ -18,7 +29,7 @@ export async function POST(request: NextRequest) {
         const client = new ShopifyStorefrontClient(env.shopUrl, storefrontToken);
         const input = {
           input: {
-            lines: lineItems.map((item: any) => ({
+            lines: lineItems.map((item: CartLineInput) => ({
               merchandiseId: item.merchandiseId || item.variantId,
               quantity: item.quantity,
             })),
@@ -38,8 +49,8 @@ export async function POST(request: NextRequest) {
         } else {
           console.warn('[CART API] ⚠️ Shopify cartCreate returned null. Falling back to mock cart...');
         }
-      } catch (err: any) {
-        console.error('[CART API] Failed to create cart on Shopify:', err?.message || err);
+      } catch (err: unknown) {
+        console.error('[CART API] Failed to create cart on Shopify:', (err as { message?: string } | null | undefined)?.message || err);
         console.error('[CART API] Full error:', err);
       }
     } else {
@@ -57,7 +68,7 @@ export async function POST(request: NextRequest) {
     
     console.log('[CART API] 📦 Creating mock cart:', cartId);
     
-    cookieStore.set(`shopify_cart_${cartId}`, JSON.stringify(lineItems.map((item: any) => ({
+    cookieStore.set(`shopify_cart_${cartId}`, JSON.stringify(lineItems.map((item: CartLineInput) => ({
       merchandiseId: item.merchandiseId || item.variantId,
       variantId: item.variantId || item.merchandiseId,
       quantity: item.quantity,
@@ -76,7 +87,7 @@ export async function POST(request: NextRequest) {
           id: cartId,
           checkoutUrl: `/checkout?cartId=${cartId}`,
           lines: {
-            edges: lineItems.map((item: any, idx: number) => ({
+            edges: lineItems.map((item: CartLineInput, idx: number) => ({
               node: {
                 id: `line_${idx}`,
                 quantity: item.quantity,

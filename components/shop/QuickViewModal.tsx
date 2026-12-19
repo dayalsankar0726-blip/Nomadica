@@ -1,5 +1,6 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { colourLabel } from "@/utils/productGroup";
 import React, { useState, useEffect, useId, useRef } from "react";
 import Image from "next/image";
 import { X, ShoppingCart, ChevronLeft, ChevronRight } from "lucide-react";
@@ -308,14 +309,14 @@ export default function QuickViewModal({ product, onClose }: { product: any, onC
           {colorVariants.length > 0 && (
             <div style={{ marginBottom: "1.5rem" }}>
               <div style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.05em", color: "#1E1E1E", marginBottom: "0.75rem", textTransform: "uppercase" }}>
-                Colour: <span style={{ fontWeight: 400, textTransform: "none", color: "rgba(30,30,30,0.75)" }}>{selectedColor}</span>
+                Colour: <span style={{ fontWeight: 400, textTransform: "none", color: "rgba(30,30,30,0.75)" }}>{colourLabel(selectedColor)}</span>
               </div>
               <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
                 {colorVariants.map((v: any) => (
                   <button
                     key={v.id}
                     type="button"
-                    aria-label={v.colorName}
+                    aria-label={colourLabel(v.colorName, v.colorHex)}
                     aria-pressed={selectedColor === v.colorName}
                     onClick={() => setSelectedColor(v.colorName)}
                     onMouseEnter={() => setHoveredColorOption(v.colorName)}
@@ -332,7 +333,7 @@ export default function QuickViewModal({ product, onClose }: { product: any, onC
                       cursor: "pointer",
                       padding: 0
                     }}
-                    title={v.colorName}
+                    title={colourLabel(v.colorName, v.colorHex)}
                   />
                 ))}
               </div>

@@ -1,4 +1,5 @@
 "use client";
+import { colourLabel } from "@/utils/productGroup";
 import { useRef, useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Heart, X, type LucideIcon } from "lucide-react";
@@ -537,21 +538,37 @@ export function ProductCarouselSection({
                                         setActiveVariants(prev => ({ ...prev, [product.id]: v }));
                                         setInteractedCards(prev => ({ ...prev, [product.id]: true }));
                                       }}
+                                      // 24px tap area around a 16px dot, so it's easy to hit on a phone.
                                       style={{
-                                        width: "16px",
-                                        height: "16px",
-                                        borderRadius: "50%",
-                                        backgroundColor: v.colorHex,
-                                        border: isWhite ? "1px solid rgba(30,30,30,0.25)" : "none",
+                                        width: "24px",
+                                        height: "24px",
+                                        margin: "-4px",
+                                        display: "grid",
+                                        placeItems: "center",
+                                        border: "none",
+                                        background: "transparent",
                                         padding: 0,
                                         cursor: "pointer",
-                                        boxShadow: isSelected ? "0 0 0 1.5px #FFFFFF inset" : "none",
-                                        transform: isSelected ? "scale(1.25)" : "scale(1)",
-                                        transition: "all 0.15s ease",
+                                        borderRadius: "50%",
                                       }}
                                       aria-pressed={isSelected}
-                                      aria-label={`Show ${v.colorName || "this colour"}`}
-                                    />
+                                      aria-label={`Show ${colourLabel(v.colorName, v.colorHex)}`}
+                                      title={colourLabel(v.colorName, v.colorHex)}
+                                    >
+                                      <span
+                                        aria-hidden="true"
+                                        style={{
+                                          width: "16px",
+                                          height: "16px",
+                                          borderRadius: "50%",
+                                          backgroundColor: v.colorHex,
+                                          border: isWhite ? "1px solid rgba(30,30,30,0.25)" : "none",
+                                          boxShadow: isSelected ? "0 0 0 1.5px #FFFFFF inset" : "none",
+                                          transform: isSelected ? "scale(1.25)" : "scale(1)",
+                                          transition: "all 0.15s ease",
+                                        }}
+                                      />
+                                    </button>
                                   </div>
                                 );
                               })}

@@ -17,6 +17,20 @@ type AdminFulfillment = {
   fulfillmentLineItems?: { edges?: Array<{ node?: { quantity?: number; lineItem?: { id?: string } } }> };
 };
 
+type AdminLineItemEdge = {
+  node: {
+    id: string;
+    title: string;
+    quantity: number;
+    variantTitle?: string | null;
+    image?: { url: string } | null;
+    originalUnitPriceSet?: { shopMoney?: { amount?: string; currencyCode?: string } };
+  };
+};
+
+/** An order edge as stored in the local `mock_orders` cookie. */
+type MockOrderEdge = { node: { orderNumber: string; email: string } };
+
 export async function POST(request: NextRequest) {
   try {
     const { orderNumber, email } = await request.json();
@@ -152,7 +166,7 @@ export async function POST(request: NextRequest) {
               items: (f.fulfillmentLineItems?.edges || []).map((e) => ({ lineItemId: e.node?.lineItem?.id, quantity: e.node?.quantity || 0 })),
             })),
             lineItems: {
-              edges: orderNode.lineItems?.edges?.map((itemEdge: any) => {
+              edges: orderNode.lineItems?.edges?.map((itemEdge: AdminLineItemEdge) => {
                 const itemNode = itemEdge.node;
                 const priceAmount = itemNode.originalUnitPriceSet?.shopMoney?.amount || '0';
                 const currency = itemNode.originalUnitPriceSet?.shopMoney?.currencyCode || 'INR';
@@ -196,7 +210,7 @@ export async function POST(request: NextRequest) {
     if (mockOrdersCookie) {
       try {
         const parsedOrders = JSON.parse(mockOrdersCookie);
-        const foundCustom = parsedOrders.find((edge: any) => {
+        const foundCustom = parsedOrders.find((edge: MockOrderEdge) => {
           const node = edge.node;
           return (
             (node.orderNumber.toLowerCase() === orderNumber.toLowerCase() ||

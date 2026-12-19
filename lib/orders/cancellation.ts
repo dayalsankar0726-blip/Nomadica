@@ -4,6 +4,15 @@
 // enforces them) and the My Orders page (which shows the Cancel order button).
 // No server-only imports here.
 import { POLICY, SITE } from '@/lib/site';
+import type { PolicyInfo, SiteInfo } from '@/lib/settings/site-settings';
+
+/** The saved contact details and shop rules the messages quote (defaults: the built-in ones). */
+export interface CancelMessageInfo {
+  site: Pick<SiteInfo, 'supportEmail'>;
+  policy: Pick<PolicyInfo, 'refundDays'>;
+}
+
+const DEFAULT_INFO: CancelMessageInfo = { site: SITE, policy: POLICY };
 
 /** Reasons a customer can pick. The value is stored on the Shopify order's staff note. */
 export const CANCEL_REASONS = [
@@ -47,15 +56,15 @@ export interface CancelResult {
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 /** The message shown to the customer after cancelling. */
-export function cancelledMessage(result: CancelResult): string {
+export function cancelledMessage(result: CancelResult, info: CancelMessageInfo = DEFAULT_INFO): string {
   const base = `Order ${result.orderNumber} has been cancelled.`;
   switch (result.refund) {
     case 'started':
-      return `${base} Your refund${result.refundAmount ? ` of ${rupees(result.refundAmount)}` : ''} has been started and usually reaches your original payment method within ${POLICY.refundDays} working days.`;
+      return `${base} Your refund${result.refundAmount ? ` of ${rupees(result.refundAmount)}` : ''} has been started and usually reaches your original payment method within ${info.policy.refundDays} working days.`;
     case 'already_refunded':
       return `${base} Your payment has already been refunded.`;
     case 'manual':
-      return `${base} We couldn't start your refund automatically. Please email ${SITE.supportEmail} with your order number and we will refund you in full.`;
+      return `${base} We couldn't start your refund automatically. Please email ${info.site.supportEmail} with your order number and we will refund you in full.`;
     default:
       return base;
   }
@@ -73,9 +82,9 @@ export interface ItemCancelResult extends CancelResult {
 }
 
 /** The message shown to the customer after cancelling an item. */
-export function itemCancelledMessage(result: ItemCancelResult): string {
+export function itemCancelledMessage(result: ItemCancelResult, info: CancelMessageInfo = DEFAULT_INFO): string {
   if (result.orderCancelled) {
-    return cancelledMessage(result).replace(
+    return cancelledMessage(result, info).replace(
       'has been cancelled.',
       'has been cancelled, as that was the last item in it.'
     );
@@ -86,9 +95,9 @@ export function itemCancelledMessage(result: ItemCancelResult): string {
       : `${result.itemTitle} has been removed from order ${result.orderNumber}.`;
   switch (result.refund) {
     case 'started':
-      return `${base} Your refund${result.refundAmount ? ` of ${rupees(result.refundAmount)}` : ''} has been started and usually reaches your original payment method within ${POLICY.refundDays} working days.`;
+      return `${base} Your refund${result.refundAmount ? ` of ${rupees(result.refundAmount)}` : ''} has been started and usually reaches your original payment method within ${info.policy.refundDays} working days.`;
     case 'manual':
-      return `${base} We couldn't start your refund automatically. Please email ${SITE.supportEmail} with your order number and we will refund you for this item.`;
+      return `${base} We couldn't start your refund automatically. Please email ${info.site.supportEmail} with your order number and we will refund you for this item.`;
     default:
       return `${base} The rest of your order is unchanged.`;
   }

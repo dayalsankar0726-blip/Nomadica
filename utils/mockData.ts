@@ -174,7 +174,7 @@ export const MOCK_PRODUCTS: MockProduct[] = [
     id: "9",
     name: "Route Linen Shorts",
     price: 2499,
-    image: "https://images.unsplash.com/photo-1612825173281-9a193378527e?w=600&q=80",
+    image: "https://images.unsplash.com/photo-1617952236317-0bd127407984?w=600&q=80",
     badge: "New",
     category: "Bottoms",
     productType: "Shorts",
@@ -183,14 +183,60 @@ export const MOCK_PRODUCTS: MockProduct[] = [
     materials: "100% Linen. Machine wash cold.",
     sizes: ["S", "M", "L", "XL"],
     colors: ["#D4C5B0", "#4F6B5A"],
-    images: ["https://images.unsplash.com/photo-1612825173281-9a193378527e?w=800&q=80"],
+    images: ["https://images.unsplash.com/photo-1617952236317-0bd127407984?w=800&q=80"],
     rating: 4.5,
     reviews: 18,
     createdAt: "2025-05-30T11:00:00Z",
   }
 ];
 
-export function formatProductGraphQL(product: MockProduct) {
+/** A sample product in the Storefront API's shape (plus a few sample-only fields). */
+export interface SampleVariantNode {
+  id: string;
+  title: string;
+  selectedOptions: Array<{ name: string; value: string }>;
+  price: { amount: string; currencyCode: string };
+  compareAtPrice?: { amount: string; currencyCode: string } | null;
+  available: boolean;
+}
+
+export interface SampleProductNode {
+  id: string;
+  title: string;
+  description: string;
+  handle: string;
+  category: string;
+  productType: string;
+  collections: { edges: Array<{ node: { title: string; handle: string } }> };
+  badge?: string;
+  rating: number;
+  reviews: number;
+  materials: string;
+  sizes: string[];
+  colors: string[];
+  /** Raw price, for search filtering/sorting. */
+  price: number;
+  originalPrice?: number;
+  createdAt?: string;
+  images: { edges: Array<{ node: { url: string; altText: string } }> };
+  variants: { edges: Array<{ node: SampleVariantNode }> };
+  /** Only set by the local demo shop (lib/content/demo-catalog.ts), like Shopify's fields. */
+  tags?: string[];
+  vendor?: string;
+  options?: Array<{ name: string; values: string[] }>;
+}
+
+/** A sample collection in the Storefront API's shape. */
+export interface SampleCollectionNode {
+  id: string;
+  title: string;
+  handle: string;
+  description: string;
+  image: { url: string; altText?: string };
+  products: { edges: Array<{ node: SampleProductNode }> };
+}
+
+export function formatProductGraphQL(product: MockProduct): SampleProductNode {
   return {
     id: product.id,
     title: product.name,
@@ -238,7 +284,7 @@ export function formatProductGraphQL(product: MockProduct) {
   };
 }
 
-export function formatCollectionGraphQL(collection: MockCollection) {
+export function formatCollectionGraphQL(collection: MockCollection): SampleCollectionNode {
   const collectionProducts = MOCK_PRODUCTS.filter(
     (p) => collection.productIds?.includes(p.id) || p.category.toLowerCase() === collection.title.toLowerCase()
   );
@@ -269,23 +315,11 @@ export interface MockCollection {
   productIds?: string[];
 }
 
+/**
+ * The store's five collections, with the handles the site links to (footer, home page,
+ * /shop/collections). Local demo mode seeds its dashboard collections from this list.
+ */
 export const MOCK_COLLECTIONS: MockCollection[] = [
-  {
-    id: "c1",
-    title: "Adventure and Trekking Collection",
-    handle: "adventure-and-trekking-collection",
-    productIds: ["2", "3", "6"],
-    description: "Built for elevation, rugged terrain, and the spirit of exploration.",
-    image: "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=800&q=80",
-  },
-  {
-    id: "c2",
-    title: "Beach Vibes Collection",
-    handle: "beach-vibes-collection",
-    productIds: ["1", "5", "9"],
-    description: "Sun-drenched coastal ease, relaxed fits, and breathable fabrics.",
-    image: "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=800&q=80",
-  },
   {
     id: "c3",
     title: "Destination Collection",
@@ -295,20 +329,36 @@ export const MOCK_COLLECTIONS: MockCollection[] = [
     image: "https://images.unsplash.com/photo-1551028719-00167b16eac5?w=800&q=80",
   },
   {
+    id: "c5",
+    title: "Wildlife & Safari Collection",
+    handle: "wildlife-and-safari",
+    productIds: ["3", "6", "8"],
+    description: "Inspired by untamed wilderness and safari expeditions.",
+    image: "https://images.unsplash.com/photo-1516426122078-c23e76319801?w=800&q=80",
+  },
+  {
+    id: "c1",
+    title: "Adventure & Trekking Collection",
+    handle: "adventure-and-trekking-collections",
+    productIds: ["2", "3", "6"],
+    description: "Built for elevation, rugged terrain, and the spirit of exploration.",
+    image: "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=800&q=80",
+  },
+  {
     id: "c4",
     title: "Travel Quotes Collection",
-    handle: "travel-quotes-collection",
+    handle: "travel-quotes",
     productIds: ["5", "8"],
     description: "Words for the wanderer, statements for the curious traveler.",
     image: "https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=800&q=80",
   },
   {
-    id: "c5",
-    title: "Wildlife and Safari Collection",
-    handle: "wildlife-and-safari-collection",
-    productIds: ["3", "6", "8"],
-    description: "Inspired by untamed wilderness and safari expeditions.",
-    image: "https://images.unsplash.com/photo-1516426122078-c23e76319801?w=800&q=80",
+    id: "c2",
+    title: "Beach Vibes Collection",
+    handle: "beach-vibes",
+    productIds: ["1", "5", "9"],
+    description: "Sun-drenched coastal ease, relaxed fits, and breathable fabrics.",
+    image: "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=800&q=80",
   }
 ];
 

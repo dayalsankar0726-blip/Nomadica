@@ -2,11 +2,20 @@
 //
 // Checks for links and media URLs that staff type into the content admin.
 
+/**
+ * A path inside this site, like "/shop". Browsers read "//x", "/\\x" and "/<tab>/x" as links to
+ * another website (browsers drop tabs and line breaks), so a second slash right after the first,
+ * any backslash, tab or line break is refused.
+ */
+export function isSitePath(value: string): boolean {
+  return /^\/(?![\/\\])[^\t\n\r\\]*$/.test(value);
+}
+
 /** A link inside this site ("/shop") or a full https link. */
 export function isSafeHref(value: string): boolean {
   const v = value.trim();
-  if (v.startsWith('/') && !v.startsWith('//')) return true;
-  return /^https:\/\/[^\s]+$/i.test(v);
+  if (isSitePath(v)) return true;
+  return /^https:\/\/[^\s\\]+$/i.test(v);
 }
 
 /** Only links inside this site, or full https links, are used; anything else goes to /shop. */
@@ -18,7 +27,7 @@ export function safeHref(value: string | null | undefined): string {
 /** An image the site can show: a file in /public or an https URL. */
 export function isImageUrl(value: string): boolean {
   const v = value.trim();
-  return (v.startsWith('/') && !v.startsWith('//')) || /^https:\/\/[^\s]+$/i.test(v);
+  return isSitePath(v) || /^https:\/\/[^\s\\]+$/i.test(v);
 }
 
 /** The 11-character id from any common YouTube link (watch, youtu.be, shorts, embed) or a bare id. */
@@ -28,7 +37,10 @@ export function youTubeId(input: string): string | null {
   try {
     const url = new URL(value);
     const host = url.hostname.replace(/^(www\.|m\.)/, '');
-    if (host === 'youtu.be') return url.pathname.slice(1, 12) || null;
+    if (host === 'youtu.be') {
+      const id = url.pathname.slice(1, 12);
+      return /^[\w-]{11}$/.test(id) ? id : null;
+    }
     if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
       const v = url.searchParams.get('v');
       if (v && /^[\w-]{11}$/.test(v)) return v;

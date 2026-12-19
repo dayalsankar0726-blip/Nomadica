@@ -2,7 +2,7 @@
 "use client";
 import { useState } from "react";
 import { Edit, KeyRound } from "lucide-react";
-import { SITE } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { Dialog } from "./Dialog";
 import { BusyButton } from "./BusyButton";
 import { PasswordField } from "./PasswordField";
@@ -308,11 +308,12 @@ function ChangePasswordDialog({ onClose, onDone }: { onClose: () => void; onDone
 }
 
 export function SecurityCard({ email }: { email: string }) {
+  const { site } = useSiteSettings();
   const [changing, setChanging] = useState(false);
   const [done, setDone] = useState(false);
   const subject = encodeURIComponent("Account deletion request");
   const body = encodeURIComponent(
-    `Hello ${SITE.name} team,\n\nPlease delete my account and the personal data linked to it.\n\nAccount email: ${email}\n\nThank you.`
+    `Hello ${site.name} team,\n\nPlease delete my account and the personal data linked to it.\n\nAccount email: ${email}\n\nThank you.`
   );
 
   return (
@@ -338,9 +339,9 @@ export function SecurityCard({ email }: { email: string }) {
         <div>
           <p className="acct-dt">Your data</p>
           <p className="acct-muted" style={{ marginBottom: "0.5rem" }}>
-            To get a copy of your data or to delete your account, email us and we&apos;ll reply within {SITE.supportResponse}.
+            To get a copy of your data or to delete your account, email us and we&apos;ll reply within {site.supportResponse}.
           </p>
-          <a href={`mailto:${SITE.supportEmail}?subject=${subject}&body=${body}`} className="acct-link" style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem" }}>
+          <a href={`mailto:${site.supportEmail}?subject=${subject}&body=${body}`} className="acct-link" style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem" }}>
             Request account deletion
           </a>
         </div>

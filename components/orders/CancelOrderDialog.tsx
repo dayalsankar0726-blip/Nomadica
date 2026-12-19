@@ -4,7 +4,7 @@ import { useRef, useState, type CSSProperties } from "react";
 import { Minus, Plus, X } from "lucide-react";
 import { CANCEL_NOTE_MAX, CANCEL_REASONS } from "@/lib/orders/cancellation";
 import { formatINR } from "@/lib/pricing";
-import { POLICY } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { useModalDialog } from "./useModalDialog";
 
 export interface CancelDialogOrder {
@@ -71,6 +71,7 @@ const stepperButton = (disabled: boolean): CSSProperties => ({
 });
 
 export function CancelOrderDialog({ order, onClose, onConfirm }: Props) {
+  const { policy } = useSiteSettings();
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -274,7 +275,7 @@ export function CancelOrderDialog({ order, onClose, onConfirm }: Props) {
           {item && !wholeOrder && keep > 0 && `You'll receive ${keep} instead of ${item.quantity}. `}
           {item && !wholeOrder && keep === 0 && "This item will be removed. The rest of your order will still be delivered. "}
           {order.isPrepaid
-            ? `You paid online, so we will refund ${amount} to your original payment method. Refunds usually arrive within ${POLICY.refundDays} working days.${item && !wholeOrder ? " The shipping charge is refunded only if the whole order is cancelled." : ""}`
+            ? `You paid online, so we will refund ${amount} to your original payment method. Refunds usually arrive within ${policy.refundDays} working days.${item && !wholeOrder ? " The shipping charge is refunded only if the whole order is cancelled." : ""}`
             : item && !wholeOrder
               ? `This is a cash-on-delivery order, so you will pay ${amount} less on delivery.`
               : "This is a cash-on-delivery order, so there is nothing to pay or refund."}

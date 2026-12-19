@@ -1,7 +1,12 @@
+"use client";
 // components/layout/Footer.tsx
+//
+// Link columns come from the dashboard (Shopify "footer" menu, via the root layout); contact
+// details and shop rules from the Website details (useSiteSettings).
 import Link from "next/link";
 import Image from "next/image";
-import { SITE, POLICY } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { DEFAULT_FOOTER_MENU, FOOTER_LEGAL_LINKS, type SiteMenuItem } from "@/lib/content/default-menus";
 import { formatINR } from "@/lib/pricing";
 
 const InstagramIcon = ({ size = 18 }: { size?: number }) => (
@@ -25,47 +30,6 @@ const MailIcon = ({ size = 18 }: { size?: number }) => (
   </svg>
 );
 
-const columns: { title: string; links: { label: string; href: string }[] }[] = [
-  {
-    title: "Shop",
-    links: [
-      { label: "Shop All", href: "/shop" },
-      { label: "New Arrivals", href: "/shop/new-arrivals" },
-      { label: "Best Sellers", href: "/shop/best-sellers" },
-      { label: "Destination", href: "/collections/destination-collection" },
-      { label: "Wildlife & Safari", href: "/collections/wildlife-and-safari" },
-      { label: "Adventure & Trekking", href: "/collections/adventure-and-trekking-collections" },
-      { label: "Travel Quotes", href: "/collections/travel-quotes" },
-      { label: "Beach Vibes", href: "/collections/beach-vibes" },
-    ],
-  },
-  {
-    title: "Help",
-    links: [
-      { label: "Help Centre", href: "/support" },
-      { label: "Contact Us", href: "/support/contact" },
-      { label: "FAQ", href: "/support/faq" },
-      { label: "Track Your Order", href: "/order-tracking" },
-      { label: "Shipping Policy", href: "/support/shipping-policy" },
-      { label: "Returns & Exchanges", href: "/support/return-policy" },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { label: "About Nomadica", href: "/brand/about" },
-      { label: "Travel Inspiration", href: "/brand/story" },
-      { label: "Journal", href: "/journal" },
-      { label: "My Account", href: "/account/profile" },
-    ],
-  },
-];
-
-const legalLinks = [
-  { label: "Privacy Policy", href: "/support/privacy-policy" },
-  { label: "Terms & Conditions", href: "/support/terms" },
-];
-
 // Only methods the checkout actually offers (Razorpay card/UPI, and Cash on Delivery).
 const paymentMethods = ["UPI", "Cards", "Cash on Delivery"];
 
@@ -81,18 +45,21 @@ const headingStyle = {
 
 const mutedText = "rgba(255, 255, 255, 0.75)";
 
-export default function Footer() {
+/** `menu`: footer columns; each item is a column title and its `items` are the links. */
+export default function Footer({ menu = DEFAULT_FOOTER_MENU }: { menu?: SiteMenuItem[] }) {
+  const { site, policy } = useSiteSettings();
+  const columns = menu.filter((col) => col.items.length > 0);
   const socials = [
-    { label: `${SITE.name} on Instagram`, href: SITE.social.instagram, Icon: InstagramIcon },
-    { label: `${SITE.name} on Facebook`, href: SITE.social.facebook, Icon: FacebookIcon },
+    { label: `${site.name} on Instagram`, href: site.social.instagram, Icon: InstagramIcon },
+    { label: `${site.name} on Facebook`, href: site.social.facebook, Icon: FacebookIcon },
   ].filter((s): s is { label: string; href: string; Icon: typeof InstagramIcon } => Boolean(s.href));
 
-  const whatsappHref = SITE.whatsappNumber ? `https://wa.me/${SITE.whatsappNumber.replace(/\D/g, "")}` : null;
+  const whatsappHref = site.whatsappNumber ? `https://wa.me/${site.whatsappNumber.replace(/\D/g, "")}` : null;
   const companyFacts = [
-    SITE.legalName,
-    SITE.registeredAddress,
-    SITE.gstin ? `GSTIN: ${SITE.gstin}` : null,
-    SITE.cin ? `CIN: ${SITE.cin}` : null,
+    site.legalName,
+    site.registeredAddress,
+    site.gstin ? `GSTIN: ${site.gstin}` : null,
+    site.cin ? `CIN: ${site.cin}` : null,
   ].filter(Boolean) as string[];
 
   return (
@@ -119,10 +86,10 @@ export default function Footer() {
         >
           {/* Brand Info */}
           <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-            <Link href="/" aria-label={`${SITE.name} home`} style={{ display: "inline-block", width: "fit-content" }}>
+            <Link href="/" aria-label={`${site.name} home`} style={{ display: "inline-block", width: "fit-content" }}>
               <Image
                 src="/Dark-Nomadica-Log.jpg"
-                alt={SITE.name}
+                alt={site.name}
                 width={252}
                 height={56}
                 style={{ height: "56px", width: "auto", display: "block", objectFit: "contain" }}
@@ -133,18 +100,18 @@ export default function Footer() {
               Wear your wanderlust. Premium travel-inspired apparel for the modern explorer.
             </p>
 
-            {/* Contact: only details that are confirmed in lib/site.ts */}
+            {/* Contact: only details that are set in Website details */}
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
               <li>
-                <a href={`mailto:${SITE.supportEmail}`} className="footer-link" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", minHeight: "44px" }}>
+                <a href={`mailto:${site.supportEmail}`} className="footer-link" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", minHeight: "44px" }}>
                   <MailIcon size={16} />
-                  {SITE.supportEmail}
+                  {site.supportEmail}
                 </a>
               </li>
-              {SITE.supportPhone && (
+              {site.supportPhone && (
                 <li>
-                  <a href={`tel:${SITE.supportPhone.replace(/\s/g, "")}`} className="footer-link" style={{ display: "inline-flex", alignItems: "center", minHeight: "44px" }}>
-                    Call {SITE.supportPhone}
+                  <a href={`tel:${site.supportPhone.replace(/\s/g, "")}`} className="footer-link" style={{ display: "inline-flex", alignItems: "center", minHeight: "44px" }}>
+                    Call {site.supportPhone}
                   </a>
                 </li>
               )}
@@ -177,18 +144,18 @@ export default function Footer() {
             )}
           </div>
 
-          {columns.map((col) => (
-            <nav key={col.title} aria-label={`Footer: ${col.title}`}>
+          {columns.map((col, i) => (
+            <nav key={`${i}-${col.title}`} aria-label={`Footer: ${col.title}`}>
               <p style={headingStyle}>{col.title}</p>
               <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column" }}>
-                {col.links.map((link) => (
-                  <li key={link.href}>
+                {col.items.map((link, j) => (
+                  <li key={`${j}-${link.url}`}>
                     <Link
-                      href={link.href}
+                      href={link.url}
                       className="footer-link"
                       style={{ display: "inline-flex", alignItems: "center", minHeight: "36px", fontSize: "0.875rem" }}
                     >
-                      {link.label}
+                      {link.title}
                     </Link>
                   </li>
                 ))}
@@ -197,7 +164,7 @@ export default function Footer() {
           ))}
         </div>
 
-        {/* Trust row: payment methods + policies that come from lib/site.ts */}
+        {/* Trust row: payment methods + policies from Website details */}
         <div
           style={{
             display: "flex",
@@ -233,9 +200,9 @@ export default function Footer() {
             <span style={{ fontSize: "0.75rem", color: mutedText, marginLeft: "0.25rem" }}>Secure checkout by Razorpay</span>
           </div>
           <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexWrap: "wrap", gap: "0.5rem 1.5rem", fontSize: "0.8125rem", color: mutedText }}>
-            <li>Free shipping on orders of {formatINR(POLICY.freeShippingThreshold)}+</li>
-            <li>{POLICY.returnDays}-day returns</li>
-            {!POLICY.shipsInternationally && <li>Ships across India</li>}
+            <li>Free shipping on orders of {formatINR(policy.freeShippingThreshold)}+</li>
+            <li>{policy.returnDays}-day returns</li>
+            {!policy.shipsInternationally && <li>Ships across India</li>}
           </ul>
         </div>
 
@@ -252,17 +219,17 @@ export default function Footer() {
         >
           <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
             <p style={{ fontSize: "0.8125rem", color: mutedText, margin: 0 }}>
-              © {new Date().getFullYear()} {SITE.legalName || SITE.name}. All rights reserved.
+              © {new Date().getFullYear()} {site.legalName || site.name}. All rights reserved.
             </p>
             {companyFacts.length > 0 && (
               <p style={{ fontSize: "0.75rem", color: mutedText, margin: 0 }}>{companyFacts.join(" · ")}</p>
             )}
           </div>
           <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", gap: "1.25rem" }}>
-            {legalLinks.map((link) => (
-              <li key={link.href}>
-                <Link href={link.href} className="footer-link" style={{ display: "inline-flex", alignItems: "center", minHeight: "44px", fontSize: "0.8125rem" }}>
-                  {link.label}
+            {FOOTER_LEGAL_LINKS.map((link) => (
+              <li key={link.url}>
+                <Link href={link.url} className="footer-link" style={{ display: "inline-flex", alignItems: "center", minHeight: "44px", fontSize: "0.8125rem" }}>
+                  {link.title}
                 </Link>
               </li>
             ))}

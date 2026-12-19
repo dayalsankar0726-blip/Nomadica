@@ -71,7 +71,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 function inline(text: string): string {
   return esc(text)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_m, label: string, href: string) => {
+    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)\\]+|\/(?![\/\\])[^\s)\\]*)\)/g, (_m, label: string, href: string) => {
       const external = href.startsWith('https://');
       return `<a href="${href}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`;
     });

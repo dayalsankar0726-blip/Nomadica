@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/content/auth";
 import { redirect } from "next/navigation";
 import { Alert } from "@mui/material";
 import { ShopifyNotConnected } from "../../../_components/ShopifyNotConnected";
@@ -7,6 +8,8 @@ import { shopHandle, storeBackend, storeError } from "@/lib/content/store-backen
 
 // The URL carries Shopify's number for the order: /admin/orders/123456789.
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+  // Each page checks again: the shared layout alone is not a security boundary.
+  await requireAdmin();
   const { id } = await params;
   if (!/^\d{1,20}$/.test(id)) redirect("/admin/orders?missing=1");
   const backend = await storeBackend();

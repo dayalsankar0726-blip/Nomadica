@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/content/auth";
 import { redirect } from "next/navigation";
 import { Alert } from "@mui/material";
 import { ShopifyNotConnected } from "../../../_components/ShopifyNotConnected";
@@ -6,6 +7,8 @@ import type { CustomerDetail } from "@/lib/content/store";
 import { shopHandle, storeBackend, storeError } from "@/lib/content/store-backend";
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
+  // Each page checks again: the shared layout alone is not a security boundary.
+  await requireAdmin();
   const { id } = await params;
   if (!/^\d{1,20}$/.test(id)) redirect("/admin/customers?missing=1");
   const backend = await storeBackend();

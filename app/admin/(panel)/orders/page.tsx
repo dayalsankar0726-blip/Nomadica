@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/content/auth";
 import { PageHeader } from "../../_components/PageHeader";
 import { ShopifyNotConnected } from "../../_components/ShopifyNotConnected";
 import { OrdersView } from "../../_components/StoreViews";
@@ -5,6 +6,8 @@ import { cleanCursor, cleanSearch, isOrderFilter, type OrderSummary, type Page }
 import { storeBackend, storeError } from "@/lib/content/store-backend";
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; after?: string; missing?: string }> }) {
+  // Each page checks again: the shared layout alone is not a security boundary.
+  await requireAdmin();
   const sp = await searchParams;
   const term = cleanSearch(sp.q ?? "");
   const filter = isOrderFilter(sp.status) ? sp.status : "all";

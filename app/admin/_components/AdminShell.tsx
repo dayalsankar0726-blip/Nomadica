@@ -8,8 +8,8 @@ import {
   Alert, Avatar, Box, Button, Chip, Divider, Drawer, IconButton, InputBase, ListItemIcon, Menu, MenuItem, Stack, Typography,
 } from "@mui/material";
 import {
-  CalendarDays, CircleHelp, Clapperboard, ExternalLink, KeyRound, LayoutDashboard, LayoutGrid, LogOut, Menu as MenuIcon, Newspaper, Package,
-  PanelsTopLeft, ReceiptText, Search, Settings, UserRound, Users,
+  Building2, CalendarDays, CircleHelp, Clapperboard, ExternalLink, FileText, KeyRound, ListTree, LayoutDashboard, LayoutGrid, LogOut, Menu as MenuIcon, Newspaper, Package,
+  PanelsTopLeft, ReceiptText, Search, Settings, ShoppingBag, Sparkles, Star, TrendingUp, UserRound, Users,
 } from "lucide-react";
 import { signOut } from "../actions";
 import { DemoContext } from "./DemoContext";
@@ -17,11 +17,20 @@ import { DemoContext } from "./DemoContext";
 export const SIDEBAR = { bg: "#241A13", text: "#E9DFD3", muted: "#A8988A", accent: "#D9B48C", active: "rgba(217,180,140,0.16)" };
 const WIDTH = 248;
 
-type NavItem = { href: string; label: string; icon: React.ComponentType<{ size?: number }>; match: (p: string) => boolean };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ size?: number }>;
+  match: (p: string) => boolean;
+  /** Sub-pages, shown indented under this item (like the website's Shop menu). */
+  children?: NavItem[];
+};
 type NavGroup = { title: string; items: NavItem[] };
 
 const under = (...prefixes: string[]) => (p: string) => prefixes.some((x) => p === x || p.startsWith(`${x}/`));
 
+// The "Website" group follows the website's header menu: Home, Shop (with its 4 pages),
+// Journal, Inspiration and About. Keep the names the same as on the website.
 function navGroups(isOwner: boolean): NavGroup[] {
   return [
     {
@@ -29,17 +38,36 @@ function navGroups(isOwner: boolean): NavGroup[] {
       items: [
         { href: "/admin", label: "Dashboard", icon: LayoutDashboard, match: (p) => p === "/admin" },
         { href: "/admin/orders", label: "Orders", icon: ReceiptText, match: under("/admin/orders") },
-        { href: "/admin/products", label: "Products", icon: Package, match: under("/admin/products") },
-        { href: "/admin/collections", label: "Collections", icon: LayoutGrid, match: under("/admin/collections") },
         { href: "/admin/customers", label: "Customers", icon: UserRound, match: under("/admin/customers") },
       ],
     },
     {
-      title: "Website",
+      title: "Website pages",
       items: [
-        { href: "/admin/home-page", label: "Home page", icon: PanelsTopLeft, match: under("/admin/home-page", "/admin/sections") },
-        { href: "/admin/articles", label: "Articles", icon: Newspaper, match: under("/admin/articles") },
-        { href: "/admin/videos", label: "Travel videos", icon: Clapperboard, match: under("/admin/videos") },
+        { href: "/admin/home-page", label: "Home", icon: PanelsTopLeft, match: under("/admin/home-page", "/admin/sections") },
+        {
+          href: "/admin/products",
+          label: "Shop",
+          icon: ShoppingBag,
+          match: () => false,
+          children: [
+            { href: "/admin/products", label: "Shop All", icon: Package, match: under("/admin/products") },
+            { href: "/admin/shop/new-arrivals", label: "New Arrivals", icon: Star, match: under("/admin/shop/new-arrivals") },
+            { href: "/admin/shop/best-sellers", label: "Best Sellers", icon: TrendingUp, match: under("/admin/shop/best-sellers") },
+            { href: "/admin/collections", label: "Collections", icon: LayoutGrid, match: under("/admin/collections") },
+          ],
+        },
+        { href: "/admin/articles", label: "Journal", icon: Newspaper, match: under("/admin/articles") },
+        { href: "/admin/videos", label: "Inspiration", icon: Clapperboard, match: under("/admin/videos") },
+        { href: "/admin/pages/about", label: "About", icon: Sparkles, match: under("/admin/pages/about") },
+      ],
+    },
+    {
+      title: "Website settings",
+      items: [
+        { href: "/admin/pages", label: "Help & policy pages", icon: FileText, match: (p) => under("/admin/pages", "/admin/policies")(p) && !under("/admin/pages/about")(p) },
+        { href: "/admin/menus", label: "Menus", icon: ListTree, match: under("/admin/menus") },
+        { href: "/admin/website-details", label: "Website details", icon: Building2, match: under("/admin/website-details") },
       ],
     },
     {
@@ -64,6 +92,31 @@ function Brand() {
   );
 }
 
+function NavLink({ item, pathname, onNavigate, small }: { item: NavItem; pathname: string; onNavigate?: () => void; small?: boolean }) {
+  const current = item.match(pathname);
+  const Icon = item.icon;
+  return (
+    <Box
+      component={Link}
+      href={item.href}
+      onClick={onNavigate}
+      aria-current={current ? "page" : undefined}
+      sx={{
+        display: "flex", alignItems: "center", gap: 1.5, px: 1.5, minHeight: small ? 38 : 42, borderRadius: 2.5,
+        color: current ? "#fff" : SIDEBAR.text, textDecoration: "none", fontWeight: current ? 700 : 500, fontSize: small ? 14 : 15,
+        bgcolor: current ? SIDEBAR.active : "transparent",
+        border: "1px solid", borderColor: current ? "rgba(217,180,140,0.35)" : "transparent",
+        "& svg": { color: current ? SIDEBAR.accent : SIDEBAR.muted },
+        "&:hover": { bgcolor: current ? SIDEBAR.active : "rgba(255,255,255,0.06)" },
+        "&:focus-visible": { outline: `2px solid ${SIDEBAR.accent}`, outlineOffset: 2 },
+      }}
+    >
+      <Icon size={small ? 17 : 19} />
+      {item.label}
+    </Box>
+  );
+}
+
 function SidebarContent({ groups, pathname, onNavigate }: { groups: NavGroup[]; pathname: string; onNavigate?: () => void }) {
   return (
     <Stack sx={{ height: "100%", p: 2, gap: 2.5 }}>
@@ -75,32 +128,26 @@ function SidebarContent({ groups, pathname, onNavigate }: { groups: NavGroup[]; 
               {group.title}
             </Typography>
             <Stack component="ul" sx={{ listStyle: "none", p: 0, m: 0, gap: 0.5 }}>
-              {group.items.map((item) => {
-                const current = item.match(pathname);
-                const Icon = item.icon;
-                return (
-                  <li key={item.href}>
-                    <Box
-                      component={Link}
-                      href={item.href}
-                      onClick={onNavigate}
-                      aria-current={current ? "page" : undefined}
-                      sx={{
-                        display: "flex", alignItems: "center", gap: 1.5, px: 1.5, minHeight: 42, borderRadius: 2.5,
-                        color: current ? "#fff" : SIDEBAR.text, textDecoration: "none", fontWeight: current ? 700 : 500, fontSize: 15,
-                        bgcolor: current ? SIDEBAR.active : "transparent",
-                        border: "1px solid", borderColor: current ? "rgba(217,180,140,0.35)" : "transparent",
-                        "& svg": { color: current ? SIDEBAR.accent : SIDEBAR.muted },
-                        "&:hover": { bgcolor: current ? SIDEBAR.active : "rgba(255,255,255,0.06)" },
-                        "&:focus-visible": { outline: `2px solid ${SIDEBAR.accent}`, outlineOffset: 2 },
-                      }}
-                    >
-                      <Icon size={19} />
-                      {item.label}
-                    </Box>
-                  </li>
-                );
-              })}
+              {group.items.map((item) => (
+                <li key={item.label}>
+                  {item.children ? (
+                    <>
+                      {/* A heading for the sub-pages, like the website's Shop menu. */}
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 1.5, minHeight: 38, color: SIDEBAR.text, fontWeight: 600, fontSize: 15, "& svg": { color: SIDEBAR.muted } }}>
+                        <item.icon size={19} />
+                        {item.label}
+                      </Box>
+                      <Stack component="ul" aria-label={`${item.label} pages`} sx={{ listStyle: "none", p: 0, m: 0, gap: 0.25, ml: 2.25, pl: 1, borderLeft: "1px solid rgba(255,255,255,0.1)" }}>
+                        {item.children.map((child) => (
+                          <li key={child.href}><NavLink item={child} pathname={pathname} onNavigate={onNavigate} small /></li>
+                        ))}
+                      </Stack>
+                    </>
+                  ) : (
+                    <NavLink item={item} pathname={pathname} onNavigate={onNavigate} />
+                  )}
+                </li>
+              ))}
             </Stack>
           </Box>
         ))}
@@ -219,7 +266,7 @@ export function AdminShell({ isOwner, email, demo = false, dateLabel, children }
           <Box sx={{ maxWidth: 1400, mx: "auto" }}>
             {demo && (
               <Alert severity="info" sx={{ mb: 3 }}>
-                <strong>Demo mode.</strong> Try anything: changes stay on this computer and never reach the real website or Shopify. Sign out to leave the demo.
+                <strong>Demo mode.</strong> Try anything: changes show on this computer’s preview website (localhost) but never reach the live website or Shopify. Sign out to leave the demo.
               </Alert>
             )}
             <DemoContext.Provider value={demo}>{children}</DemoContext.Provider>

@@ -7,8 +7,9 @@
 //   &query=linen         Shopify product search
 //   &collection=<handle> products of one collection
 //   &list=new|best       new arrivals / best sellers (store collection if any, else Shopify's sort)
+//   ?ids=<id>,<id>       hand-picked products, in this order (home page sections)
 import { NextResponse, NextRequest } from 'next/server';
-import { fetchProductPage, type ListingKind } from '@/lib/shopify/products';
+import { fetchProductPage, fetchProductsByIds, type ListingKind } from '@/lib/shopify/products';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,10 @@ export async function GET(request: NextRequest) {
   const list = searchParams.get('list');
   const query = searchParams.get('query')?.trim().slice(0, 100);
   try {
+    const ids = searchParams.get('ids');
+    if (ids !== null) {
+      return NextResponse.json(await fetchProductsByIds(ids.split(',').map((s) => s.trim()).filter(Boolean)));
+    }
     const page = await fetchProductPage({
       first: parseInt(searchParams.get('first') || '24', 10),
       after: searchParams.get('after'),

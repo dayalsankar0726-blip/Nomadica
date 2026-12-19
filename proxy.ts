@@ -51,6 +51,8 @@ async function adminGate(request: NextRequest) {
   response.headers.set("X-Robots-Tag", "noindex, nofollow");
   // Local "Try the demo" (lib/content/demo.ts): never in a production build.
   if (process.env.NODE_ENV !== "production" && request.cookies.get("nomadica_admin_demo")?.value === "1") return response;
+  // Demo uploads, shown on the local website too (the route itself refuses in production).
+  if (process.env.NODE_ENV !== "production" && request.nextUrl.pathname.startsWith("/admin/demo-media/")) return response;
   if (!url || !anonKey) return response; // Pages show a "not set up" message.
 
   const supabase = createServerClient(url, anonKey, {

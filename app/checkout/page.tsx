@@ -8,7 +8,7 @@ import { api } from "@/components/api/api";
 import { useAuth, getStoredAuth } from "@/utils/hooks/useAuth";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { formatINR } from "@/lib/pricing";
-import { POLICY, SITE } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import {
   RazorpayPaymentError,
   cancelledPaymentMessage,
@@ -117,6 +117,7 @@ async function lookupPin(pin: string, signal: AbortSignal): Promise<{ city: stri
 const isSignedIn = (isAuthenticated: boolean) => isAuthenticated || (typeof window !== "undefined" && getStoredAuth().isAuthenticated);
 
 function CheckoutContent({ razorpay }: { razorpay: RazorpayState }) {
+  const { site } = useSiteSettings();
   const searchParams = useSearchParams();
   const cartIdParam = searchParams.get("cartId");
 
@@ -430,7 +431,7 @@ function CheckoutContent({ razorpay }: { razorpay: RazorpayState }) {
           key: keyId,
           amount,
           currency: "INR",
-          name: SITE.name,
+          name: site.name,
           description: "Order payment",
           image: `${window.location.origin}/Logo.png`,
           order_id: orderId,
@@ -455,11 +456,11 @@ function CheckoutContent({ razorpay }: { razorpay: RazorpayState }) {
               } else {
                 // Razorpay has taken the money; the webhook still creates the order.
                 console.error("Verification failed:", verifyResult.error);
-                setErrorMessage(unconfirmedPaymentMessage(response.razorpay_payment_id));
+                setErrorMessage(unconfirmedPaymentMessage(response.razorpay_payment_id, site));
               }
             } catch (verifyErr) {
               console.error("Verification error:", verifyErr);
-              setErrorMessage(unconfirmedPaymentMessage(response.razorpay_payment_id));
+              setErrorMessage(unconfirmedPaymentMessage(response.razorpay_payment_id, site));
             } finally {
               setIsSubmitting(false);
             }
@@ -1006,6 +1007,7 @@ const secondaryLink: React.CSSProperties = {
 };
 
 function OrderConfirmation({ confirmation }: { confirmation: Confirmation }) {
+  const { policy } = useSiteSettings();
   const { orderNumber, method, form, items, pricing, signedIn } = confirmation;
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
@@ -1034,8 +1036,8 @@ function OrderConfirmation({ confirmation }: { confirmation: Confirmation }) {
         </div>
 
         <div style={{ marginTop: "2rem", padding: "1rem", backgroundColor: "#F5F1EA", fontSize: "0.875rem", lineHeight: 1.6 }}>
-          <strong>What happens next:</strong> orders are usually packed within {POLICY.processingDays} business days and delivered{" "}
-          {POLICY.deliveryDays} business days after dispatch. Keep your order number to track it.
+          <strong>What happens next:</strong> orders are usually packed within {policy.processingDays} business days and delivered{" "}
+          {policy.deliveryDays} business days after dispatch. Keep your order number to track it.
         </div>
 
         <section aria-labelledby="confirm-items" style={{ marginTop: "2rem" }}>

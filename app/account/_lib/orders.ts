@@ -2,6 +2,7 @@
 //
 // Turns the /api/orders response into what the My Orders page shows.
 import { SITE } from "@/lib/site";
+import type { SiteInfo } from "@/lib/settings/site-settings";
 import { orderStatus, unitsRemaining, type OrderStatus } from "./orderStatus";
 
 export interface OrderItemView {
@@ -99,11 +100,14 @@ export function buyAgainLines(items: Array<{ variantId: string; quantity: number
     .filter((l) => l.quantity > 0);
 }
 
-/** Email link to ask for a return; there is no returns system, so support handles it. */
-export function returnMailto(orderNumber: string) {
+/**
+ * Email link to ask for a return; there is no returns system, so support handles it.
+ * Pass the saved contact details (`site` from useSiteSettings).
+ */
+export function returnMailto(orderNumber: string, site: Pick<SiteInfo, "name" | "supportEmail"> = SITE) {
   const subject = encodeURIComponent(`Return request for order ${orderNumber}`);
   const body = encodeURIComponent(
-    `Hello ${SITE.name} team,\n\nI'd like to return items from order ${orderNumber}.\n\nItems to return:\nReason:\n\nThank you.`
+    `Hello ${site.name} team,\n\nI'd like to return items from order ${orderNumber}.\n\nItems to return:\nReason:\n\nThank you.`
   );
-  return `mailto:${SITE.supportEmail}?subject=${subject}&body=${body}`;
+  return `mailto:${site.supportEmail}?subject=${subject}&body=${body}`;
 }

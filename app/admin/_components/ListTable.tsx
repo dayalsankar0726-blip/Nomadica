@@ -59,7 +59,21 @@ export function ListCard({ title, count, tools, children }: { title: string; cou
           <Typography component="h2" sx={{ fontWeight: 700, fontSize: 18 }}>{title}</Typography>
           {count !== undefined && <Typography sx={{ color: "text.secondary", fontSize: 14 }}>({count})</Typography>}
         </Stack>
-        {tools && <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>{tools}</Stack>}
+        {tools && (
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            spacing={1}
+            sx={{
+              alignItems: { sm: "center" },
+              // Search box and buttons share one height, and buttons never shrink (which clipped their text).
+              // 44px matches the theme's minimum button height (an easy tap target).
+              "& .MuiInputBase-root, & .MuiButton-root": { height: 44, boxSizing: "border-box" },
+              "& .MuiButton-root": { flexShrink: 0, whiteSpace: "nowrap", px: 2 },
+            }}
+          >
+            {tools}
+          </Stack>
+        )}
       </Stack>
       {children}
     </Paper>

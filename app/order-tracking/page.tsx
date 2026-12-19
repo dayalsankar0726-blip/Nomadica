@@ -9,7 +9,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { getShopifyImageUrl } from "@/lib/images/shopifyImage";
 import { useAuth, getStoredAuth } from "@/utils/hooks/useAuth";
 import { formatINR } from "@/lib/pricing";
-import { POLICY, SITE } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { groupByParcel, paymentSummary, trackingState, TrackedOrder, TrackedShipment } from "./trackingStatus";
 
 const BODY = "'Montserrat', sans-serif";
@@ -80,6 +80,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 function OrderTrackingContent() {
+  const { site, policy } = useSiteSettings();
   const searchParams = useSearchParams();
   const { isAuthenticated } = useAuth();
   // Only the order number is accepted from the link; the email is never put in a URL.
@@ -255,7 +256,7 @@ function OrderTrackingContent() {
                   <p style={{ fontFamily: BODY, fontSize: "0.875rem", color: MUTED, margin: "1.25rem 0 0", lineHeight: 1.6 }}>
                     This order was cancelled{order.cancelledAt ? ` on ${formatDate(order.cancelledAt)}` : ""}.
                     {payment?.status === "Refunded" || payment?.status === "Partly refunded"
-                      ? ` Refunds usually reach your original payment method within ${POLICY.refundDays} business days.`
+                      ? ` Refunds usually reach your original payment method within ${policy.refundDays} business days.`
                       : ""}
                   </p>
                 ) : (
@@ -289,8 +290,8 @@ function OrderTrackingContent() {
                     {estimate
                       ? `Expected delivery: ${formatDate(estimate)}.`
                       : state.shipped
-                        ? `On its way. Orders usually arrive within ${POLICY.deliveryDays} business days of dispatch.`
-                        : `Orders are usually packed within ${POLICY.processingDays} business days and delivered ${POLICY.deliveryDays} business days after dispatch.`}
+                        ? `On its way. Orders usually arrive within ${policy.deliveryDays} business days of dispatch.`
+                        : `Orders are usually packed within ${policy.processingDays} business days and delivered ${policy.deliveryDays} business days after dispatch.`}
                   </p>
                 )}
               </section>
@@ -400,13 +401,13 @@ function OrderTrackingContent() {
                   )}
                   {state.delivered && (
                     <li>
-                      Returns are accepted within {POLICY.returnDays} days of delivery.{" "}
+                      Returns are accepted within {policy.returnDays} days of delivery.{" "}
                       <Link href="/support/return-policy" style={{ color: BROWN, fontWeight: 600 }}>Return policy</Link>
                     </li>
                   )}
                   <li>
                     <Link href="/support/contact" style={{ color: BROWN, fontWeight: 600 }}>Contact support</Link> or email{" "}
-                    <a href={`mailto:${SITE.supportEmail}`} style={{ color: BROWN }}>{SITE.supportEmail}</a>
+                    <a href={`mailto:${site.supportEmail}`} style={{ color: BROWN }}>{site.supportEmail}</a>
                   </li>
                 </ul>
               </section>

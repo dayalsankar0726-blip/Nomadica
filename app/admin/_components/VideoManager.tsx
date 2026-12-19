@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { useEditorGuard } from "./useEditorGuard";
 import { useRouter } from "next/navigation";
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Paper,
@@ -24,6 +25,8 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
   const [confirming, setConfirming] = useState<VideoRow | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [pending, startTransition] = useTransition();
+  // Warns before leaving with a half-filled form; the "saved" version is the empty form, or the video being edited.
+  const guard = useEditorGuard(draft);
 
   // Keep the list in step with the server after each refresh.
   const [seen, setSeen] = useState(initial);
@@ -33,7 +36,7 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
   }
 
   const run = (fn: () => Promise<ActionResult>, ok: string, after?: () => void, undo?: () => void) =>
-    startTransition(async () => {
+    startTransition(() => guard.once(async () => {
       const r = await fn();
       if (r.ok) {
         setNotice({ kind: "success", text: ok });
@@ -43,7 +46,7 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
         undo?.();
         setNotice({ kind: "error", text: r.error });
       }
-    });
+    }));
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,7 +55,7 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
     run(
       () => saveVideo({ id: editing ?? undefined, ...draft, isActive: current ? current.is_active : true }),
       editing ? "Video updated." : "Video added. It is live on the website.",
-      () => { setDraft(EMPTY); setEditing(null); },
+      () => { setDraft(EMPTY); setEditing(null); guard.markSaved(EMPTY); },
     );
   }
 
@@ -84,7 +87,7 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
           </Row>
           <Stack direction="row" spacing={1}>
             <Button type="submit" variant="contained" disabled={pending}>{editing ? "Save video" : "Add video"}</Button>
-            {editing && <Button variant="outlined" onClick={() => { setEditing(null); setDraft(EMPTY); }}>Cancel</Button>}
+            {editing && <Button variant="outlined" onClick={() => { setEditing(null); setDraft(EMPTY); guard.markSaved(EMPTY); }}>Cancel</Button>}
           </Stack>
         </Stack>
       </Paper>
@@ -94,10 +97,10 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
           <Alert severity="info">No videos yet. Add one above. While this list is empty the page shows its built-in selection.</Alert>
         ) : (
           <TableContainer sx={{ position: "relative" }}>
-            <Table sx={TABLE_SX}>
+            <Table sx={{ ...TABLE_SX, "& th, & td": { px: { xs: 0.5, sm: 2 } } }}>
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ width: 96 }}>Order</TableCell>
+                  <TableCell sx={{ width: { sm: 96 } }}><Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>Order</Box><Box component="span" sx={{ position: "absolute", width: "1px", height: "1px", overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", display: { sm: "none" } }}>Order</Box></TableCell>
                   <TableCell>Video</TableCell>
                   <TableCell sx={from("md")}>Channel</TableCell>
                   <TableCell sx={from("xl")}>YouTube link</TableCell>
@@ -111,9 +114,11 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
                   const name = v.title || "this video";
                   return (
                     <TableRow key={v.id} hover selected={editing === v.id} sx={{ "& td": { opacity: v.is_active ? 1 : 0.7 } }}>
-                      <TableCell sx={{ whiteSpace: "nowrap" }}>
+                      <TableCell sx={{ whiteSpace: "nowrap", "& > div": { display: "flex", flexDirection: { xs: "column", sm: "row" } } }}>
+                        <div>
                         <Tooltip title="Move up"><span><IconButton size="small" aria-label={`Move ${name} up`} disabled={pending || i === 0} onClick={() => move(i, -1)}><ArrowUp size={17} /></IconButton></span></Tooltip>
                         <Tooltip title="Move down"><span><IconButton size="small" aria-label={`Move ${name} down`} disabled={pending || i === items.length - 1} onClick={() => move(i, 1)}><ArrowDown size={17} /></IconButton></span></Tooltip>
+                        </div>
                       </TableCell>
                       <TableCell sx={{ py: 1.25 }}>
                         <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
@@ -142,7 +147,7 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
                         <RowActions
                           name={name}
                           viewHref={vid ? `https://www.youtube.com/watch?v=${vid}` : undefined}
-                          onEdit={() => { setEditing(v.id); setDraft({ youtubeUrl: v.youtube_url, title: v.title, channelName: v.channel_name }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                          onEdit={() => { const next = { youtubeUrl: v.youtube_url, title: v.title, channelName: v.channel_name }; setEditing(v.id); setDraft(next); guard.markSaved(next); window.scrollTo({ top: 0, behavior: "smooth" }); }}
                           onDelete={() => setConfirming(v)}
                           busy={pending}
                         />

@@ -2,7 +2,7 @@
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_COLLECTIONS } from '@/utils/mockData';
+import { sampleCollectionNodes } from '@/lib/content/demo-catalog';
 import { NextResponse } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 
@@ -25,17 +25,9 @@ export async function GET() {
     return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
   }
 
-  // Fallback to mock collection list
-  const edges = MOCK_COLLECTIONS.map(collection => ({
-    node: {
-      id: collection.id,
-      title: collection.title,
-      handle: collection.handle,
-      description: collection.description,
-      image: {
-        url: collection.image
-      }
-    }
+  // Sample collections (in local development: the demo dashboard's published ones)
+  const edges = sampleCollectionNodes().map(({ id, title, handle, description, image }) => ({
+    node: { id, title, handle, description, image },
   }));
 
   return NextResponse.json({

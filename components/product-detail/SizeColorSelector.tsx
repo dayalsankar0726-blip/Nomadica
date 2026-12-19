@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Ruler } from "lucide-react";
-import { parseProduct } from "@/utils/productGroup";
+import { parseProduct, colourLabel } from "@/utils/productGroup";
 import type { ProductDetails } from "./productDetailUtils";
 import type { SizeOption } from "@/lib/products/sizes";
 import type { SizeChart } from "@/lib/products/sizeChart";
@@ -63,9 +63,9 @@ export function SizeColorSelector({
 }: SizeColorSelectorProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const activeColorName = activeVariant?.colorName || parseProduct({ name: product.rawName }).colorName;
-  const rawShown = hoveredSwatchId ? uniqueColorVariations.find((v) => v.id === hoveredSwatchId)?.colorName : activeColorName;
-  // Some sample data names colours by hex code; don't show a code as a colour name.
-  const shownColorName = rawShown && !/^#[0-9a-f]{3,8}$/i.test(rawShown) ? rawShown : "";
+  const shownVariant = hoveredSwatchId ? uniqueColorVariations.find((v) => v.id === hoveredSwatchId) : activeVariant;
+  // Some sample data names colours by hex code; show the nearest colour name instead of a code.
+  const shownColorName = shownVariant ? colourLabel(shownVariant.colorName, shownVariant.colorHex) : activeColorName && activeColorName !== "Original" ? colourLabel(activeColorName) : "";
 
   return (
     <>
@@ -147,8 +147,8 @@ export function SizeColorSelector({
                   type="button"
                   onClick={() => handleColorSelect(v, idx)}
                   aria-pressed={isCurrent}
-                  aria-label={`Colour ${v.colorName}`}
-                  title={v.colorName}
+                  aria-label={`Colour ${colourLabel(v.colorName, v.colorHex)}`}
+                  title={colourLabel(v.colorName, v.colorHex)}
                   className="pd-focus"
                   style={{
                     width: "40px",

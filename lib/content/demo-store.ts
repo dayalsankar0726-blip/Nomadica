@@ -4,12 +4,19 @@
 // as the Dashboard; customers are invented people with example.com emails and 90000 phones.
 import type { SalesOrder } from './analytics';
 import { demoOrders } from './demo-orders';
+import { demoProductStore } from './demo-products';
 import {
   FILTER_STATUSES, orderStatus,
   type CustomerDetail, type CustomerSummary, type OrderDetail, type OrderFilter, type OrderSummary, type Page,
 } from './store';
 
 const PAGE = 50;
+
+/** A size (and colour) the demo product really has, fixed per order. */
+function variantFor(productId: string, n: number): string {
+  const variants = demoProductStore().find((p) => p.id === productId)?.variants ?? [];
+  return variants.length ? variants[n % variants.length].options.join(' / ') : ['S', 'M', 'L', 'XL'][n % 4];
+}
 const PEOPLE = [
   ['Aarav Mehta', 'Mumbai', 'Maharashtra', '400050'],
   ['Diya Nair', 'Kochi', 'Kerala', '682016'],
@@ -103,7 +110,7 @@ export const demoStore = {
       tags: ['nomadica-web', ...(s.payment === 'COD' ? ['cod'] : [])],
       lines: o.items.map((i) => ({
         title: i.title,
-        variant: ['S', 'M', 'L', 'XL'][orderNumber(o) % 4],
+        variant: variantFor(i.productId ?? '', orderNumber(o)),
         sku: '',
         quantity: i.quantity,
         unitPrice: i.amount / i.quantity,

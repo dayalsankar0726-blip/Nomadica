@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/content/auth";
 import { Alert } from "@mui/material";
 import { articlesBackend } from "@/lib/content/articles-backend";
 import type { AdminArticleSummary } from "@/lib/content/articles";
@@ -6,6 +7,8 @@ import { PageHeader } from "../../_components/PageHeader";
 import { ShopifyNotConnected } from "../../_components/ShopifyNotConnected";
 
 export default async function ArticlesPage({ searchParams }: { searchParams: Promise<{ missing?: string }> }) {
+  // Each page checks again: the shared layout alone is not a security boundary.
+  await requireAdmin();
   const { missing } = await searchParams;
   const backend = await articlesBackend();
   let items: AdminArticleSummary[] | null = null;
@@ -18,7 +21,7 @@ export default async function ArticlesPage({ searchParams }: { searchParams: Pro
   }
   return (
     <>
-      <PageHeader title="Articles" subtitle="Stories for the website's Journal page. Saved straight into your Shopify blog." />
+      <PageHeader title="Journal" subtitle="The articles on your website's Journal page. Saved straight into your Shopify blog." />
       {missing && <Alert severity="warning" sx={{ mb: 2 }}>That article no longer exists in Shopify. Here is the current list.</Alert>}
       {!backend ? (
         <ShopifyNotConnected />

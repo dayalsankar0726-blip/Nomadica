@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { compareAtPrice } from "@/lib/pricing";
+import { badgeOf } from "@/lib/products/listing";
 import { TrendingUp, Star } from "lucide-react";
 import { api } from "@/components/api/api";
 import { groupProducts } from "@/utils/productGroup";
@@ -8,7 +9,7 @@ import { ProductCarouselSection } from "@/components/shop/ProductCarouselSection
 import { HeroSection } from "@/components/home/HeroSection";
 import { ImageBanner } from "@/components/home/ImageBanner";
 import { TestimonialsSection } from "@/components/home/TestimonialsSection";
-import { CollectionsSection, sortCollections } from "@/components/home/CollectionsSection";
+import { CollectionsSection } from "@/components/home/CollectionsSection";
 import { TickerStrip } from "@/components/home/TickerStrip";
 import { JournalSection } from "@/components/home/JournalSection";
 import { AboutSection } from "@/components/home/AboutSection";
@@ -16,8 +17,11 @@ import { JourneyBanner } from "@/components/home/JourneyBanner";
 import { ImageGrid } from "@/components/home/ImageGrid";
 import { TextBlock } from "@/components/home/TextBlock";
 import { VideoRow } from "@/components/home/VideoRow";
-import type { Section, SectionData } from "@/lib/content/sections";
+import { rowLimit, type Section, type SectionData } from "@/lib/content/sections";
+import { ProductLayoutSection } from "@/components/home/ProductLayoutSection";
 import { safeHref } from "@/lib/content/links";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { sortByCollectionOrder } from "@/lib/settings/site-settings";
 
 // The page is a list of sections managed in /admin (see lib/content/sections.ts), drawn in
 // order. Shopify data still loads in the browser through this app's /api routes, all in
@@ -34,7 +38,7 @@ type CollectionSection = {
   error: boolean;
 };
 
-/** Collection rows name a Shopify handle, or a slot: the nth collection in the home order. */
+/** Collection rows name a Shopify handle, or a slot: the nth collection in the saved order. */
 type CollectionRef = { handle?: string; slot?: number };
 
 function collectionRefs(sections: Section[]): CollectionRef[] {
@@ -46,6 +50,14 @@ function collectionRefs(sections: Section[]): CollectionRef[] {
 }
 
 const refKey = (ref: CollectionRef) => (ref.handle ? `h:${ref.handle}` : `s:${ref.slot}`);
+
+/** Hand-picked sections and their product ids, in order. */
+function pickedRefs(sections: Section[]): { id: string; ids: string[] }[] {
+  return sections
+    .filter((s): s is Section<"product_row"> => s.type === "product_row")
+    .filter((s) => s.data.source === "picked")
+    .map((s) => ({ id: s.id, ids: s.data.productIds ?? [] }));
+}
 
 const IMAGE_BANNER_SIZES: Record<SectionData<"image_banner">["aspect"], { aspect: string; minHeightClass?: string }> = {
   hero: { aspect: "2000/695", minHeightClass: "min-h-[140px] sm:min-h-[250px] md:min-h-[400px] lg:min-h-[450px]" },
@@ -69,7 +81,7 @@ function mapProductNode(node: Json) {
     price,
     originalPrice: compareAtPrice(price, firstVariant?.compareAtPrice?.amount),
     image: node.images?.edges?.[0]?.node?.url || "",
-    badge: node.badge,
+    badge: badgeOf(node),
     category: node.productType || node.category || "Tops",
     productType: node.productType || node.category || "Tops",
     productTypeConfig: node.productTypeConfig,
@@ -83,6 +95,10 @@ function mapProductNode(node: Json) {
 }
 
 export default function HomeClient({ sections }: { sections: Section[] }) {
+  // Collection order set in the dashboard (Settings → Website details).
+  const { settings } = useSiteSettings();
+  const collectionOrder = settings.collectionOrder;
+  const orderKey = JSON.stringify(collectionOrder);
   const [loading, setLoading] = useState(true);
   const [collections, setCollections] = useState<Json[]>([]);
   const [collectionsError, setCollectionsError] = useState(false);
@@ -96,6 +112,9 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
   const requestId = useRef(0);
   // Which collections to load; a string so the loader only changes when the rows do.
   const refsKey = JSON.stringify(collectionRefs(sections));
+  const pickedKey = JSON.stringify(pickedRefs(sections));
+  // Keyed by section id: the products of each hand-picked section.
+  const [pickedSections, setPickedSections] = useState<Record<string, { products: Json[]; error: boolean }>>({});
 
   const loadHomeData = useCallback(async () => {
     const id = ++requestId.current;
@@ -141,13 +160,13 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
 
     const refs = JSON.parse(refsKey) as CollectionRef[];
     const collectionProductsPromise = collectionsPromise.then(({ items }) => {
-      const ordered = sortCollections(items);
+      const ordered = sortByCollectionOrder(items, JSON.parse(orderKey) as string[]);
       return Promise.all(
         refs.map(async (ref) => {
           const col: Json = ref.handle ? items.find((c: Json) => c.handle === ref.handle) ?? { handle: ref.handle } : ordered[ref.slot ?? 0];
           if (!col?.handle) return null; // Fewer collections than slots: the row hides.
           try {
-            const res = await api.collections.getByHandle(col.handle, 10);
+            const res = await api.collections.getByHandle(col.handle, 24);
             const edges = res?.collectionByHandle?.products?.edges || [];
             return {
               key: refKey(ref),
@@ -164,23 +183,54 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
       );
     });
 
-    const [mockups, products, journal, cols, colProducts] = await Promise.all([
+    // Same rules as the New Arrivals and Best Sellers pages: the store's own
+    // "new-arrivals" / "best-sellers" collection when it has one, else Shopify's sort.
+    const listPromise = (kind: "new" | "best") =>
+      fetch(`/api/products?list=${kind}&first=24`)
+        .then((res) => {
+          if (!res.ok) throw new Error(`${kind} list request failed: ${res.status}`);
+          return res.json();
+        })
+        .then((data: Json) => ({ ok: true as const, items: (data?.products?.edges || []).map((e: Json) => mapProductNode(e.node)) as Json[] }))
+        .catch((err: unknown) => {
+          console.error(`Failed to load the ${kind} list:`, err);
+          return { ok: false as const, items: [] as Json[] };
+        });
+
+    // Hand-picked sections: exactly the chosen products, in the chosen order.
+    const pickedPromise = Promise.all(
+      (JSON.parse(pickedKey) as { id: string; ids: string[] }[]).map(async (ref) => {
+        if (ref.ids.length === 0) return { id: ref.id, raw: [] as Json[], error: false };
+        try {
+          const res = await fetch(`/api/products?ids=${ref.ids.map(encodeURIComponent).join(",")}`);
+          if (!res.ok) throw new Error(`Picked products request failed: ${res.status}`);
+          const data: Json = await res.json();
+          return { id: ref.id, raw: (data?.products?.edges || []).map((e: Json) => mapProductNode(e.node)) as Json[], error: false };
+        } catch (err) {
+          console.error("Failed to load picked products:", err);
+          return { id: ref.id, raw: [] as Json[], error: true };
+        }
+      }),
+    );
+
+    const [mockups, products, journal, cols, colProducts, newList, bestList, picked] = await Promise.all([
       mockupsPromise,
       productsPromise,
       journalPromise,
       collectionsPromise,
       collectionProductsPromise,
+      listPromise("new"),
+      listPromise("best"),
+      pickedPromise,
     ]);
     if (!isCurrent()) return;
 
-    const groupedAll = groupProducts(products.items, mockups);
-    const arrivals = [...groupedAll]
-      .sort((a: Json, b: Json) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
-      .slice(0, 8);
-    const flaggedBestSellers = groupedAll.filter((p: Json) => p.badge?.toLowerCase() === "best seller");
-    const sellers = flaggedBestSellers.length > 0 ? flaggedBestSellers.slice(0, 8) : groupedAll.slice(0, 8);
+    // Each section shows its own number of these (see rowLimit).
+    const arrivals = groupProducts(newList.items, mockups);
+    const sellers = groupProducts(bestList.items, mockups);
+    setPickedSections(Object.fromEntries(picked.map((p) => [p.id, { products: groupProducts(p.raw, mockups), error: p.error }])));
 
-    setProductsError(!products.ok);
+    setProductsError(!products.ok || !newList.ok || !bestList.ok);
     setNewArrivals(arrivals);
     setBestSellers(sellers);
     setCollectionsError(!cols.ok);
@@ -192,13 +242,13 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
       const source = c.raw.length > 0 || c.error
         ? c.raw
         : products.items.filter((p: Json) => p.category?.toLowerCase() === c.handle.toLowerCase());
-      byKey[c.key] = { handle: c.handle, title: c.title, error: c.error, products: groupProducts(source, mockups).slice(0, 5) };
+      byKey[c.key] = { handle: c.handle, title: c.title, error: c.error, products: groupProducts(source, mockups) };
     }
     setCollectionSections(byKey);
     setJournalError(!journal.ok);
     setJournalArticles(journal.items);
     setLoading(false);
-  }, [refsKey]);
+  }, [refsKey, orderKey, pickedKey]);
 
   useEffect(() => {
     // Data fetching on mount; state is set after the requests resolve.
@@ -216,36 +266,62 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
       backgroundColor: BACKGROUNDS[d.background],
       backgroundImage: d.background === "image" && d.backgroundImage ? d.backgroundImage : undefined,
     };
-    if (d.source === "new" || d.source === "best") {
+    const layout = d.layout ?? "scroll";
+
+    let row: { title: string; products: Json[]; error: boolean; viewAll?: string; icon?: typeof Star } | null = null;
+    if (d.source === "picked") {
+      const picked = pickedSections[section.id];
+      // Hand-picked products are shown in full, in the chosen order.
+      row = { title: d.title, products: picked?.products ?? [], error: picked?.error ?? false };
+    } else if (d.source === "new" || d.source === "best") {
       const isNew = d.source === "new";
+      row = {
+        title: d.title || (isNew ? "New Arrivals" : "Bestsellers"),
+        products: (isNew ? newArrivals : bestSellers).slice(0, rowLimit(d)),
+        error: productsError,
+        viewAll: isNew ? "/shop/new-arrivals" : "/shop/best-sellers",
+        icon: isNew ? Star : TrendingUp,
+      };
+    } else {
+      const ref: CollectionRef = d.collectionHandle ? { handle: d.collectionHandle } : { slot: d.collectionSlot ?? 0 };
+      const col = collectionSections[refKey(ref)];
+      if (!col) return null;
+      row = {
+        title: d.title || col.title,
+        products: col.products.slice(0, rowLimit(d)),
+        error: col.error,
+        viewAll: `/collections/${encodeURIComponent(col.handle)}`,
+      };
+    }
+
+    if (layout !== "scroll") {
       return (
-        <ProductCarouselSection
+        <ProductLayoutSection
           key={section.id}
-          icon={isNew ? Star : TrendingUp}
-          title={d.title || (isNew ? "New Arrivals" : "Bestsellers")}
-          products={isNew ? newArrivals : bestSellers}
+          layout={layout}
+          title={row.title}
+          products={row.products}
           loading={loading}
-          error={productsError}
+          error={row.error}
           onRetry={retry}
-          viewAllLink={isNew ? "/shop/new-arrivals" : "/shop/best-sellers"}
-          viewAllText="VIEW ALL"
+          viewAllLink={row.viewAll}
           {...style}
         />
       );
     }
-    const ref: CollectionRef = d.collectionHandle ? { handle: d.collectionHandle } : { slot: d.collectionSlot ?? 0 };
-    const col = collectionSections[refKey(ref)];
-    if (!col) return null;
+    // A hand-picked scroll row with nothing to show (all removed from the store) hides.
+    if (d.source === "picked" && !loading && !row.error && row.products.length === 0) return null;
     return (
       <ProductCarouselSection
         key={section.id}
-        title={d.title || col.title}
-        products={col.products}
+        icon={row.icon}
+        title={row.title}
+        products={row.products}
         loading={loading}
-        error={col.error}
+        error={row.error}
         onRetry={retry}
-        viewAllLink={`/collections/${encodeURIComponent(col.handle)}`}
-        viewAllText="VIEW ALL"
+        viewAllLink={row.viewAll}
+        viewAllText={row.viewAll ? "VIEW ALL" : undefined}
         {...style}
       />
     );
@@ -296,6 +372,7 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
           <CollectionsSection
             key={section.id}
             {...(section.data as SectionData<"collections_grid">)}
+            order={collectionOrder}
             collections={collections}
             loading={loading}
             error={collectionsError}
@@ -303,16 +380,16 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
           />
         );
       case "ticker":
-        return <TickerStrip key={section.id} />;
+        return <TickerStrip key={section.id} {...(section.data as SectionData<"ticker">)} />;
       case "testimonials":
         // Hidden until real reviews are connected (see TestimonialsSection).
         return <TestimonialsSection key={section.id} bgTint />;
       case "journal":
         return <JournalSection key={section.id} journalArticles={journalArticles} loading={loading} error={journalError} onRetry={retry} />;
       case "about":
-        return <AboutSection key={section.id} />;
+        return <AboutSection key={section.id} {...(section.data as SectionData<"about">)} />;
       case "journey_banner":
-        return <JourneyBanner key={section.id} />;
+        return <JourneyBanner key={section.id} {...(section.data as SectionData<"journey_banner">)} />;
       default:
         return null;
     }

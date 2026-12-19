@@ -22,6 +22,8 @@ export interface ShopifyArticle {
 
 // Sample articles for LOCAL DEVELOPMENT ONLY (see devSamplesEnabled() in lib/devMocks.ts).
 // The authors and stories are fictional; they must never be shown on the live site.
+// They seed the demo dashboard's Journal (lib/content/demo-articles.ts); the local site then
+// shows that in-memory copy, so articles edited or hidden in /admin show here too.
 export const MOCK_ARTICLES: ShopifyArticle[] = [
   {
     id: "mock_art_1",
@@ -184,12 +186,20 @@ function hasTag(article: ShopifyArticle, tag: string): boolean {
   return (article.tags || []).some((t) => t.toLowerCase() === wanted);
 }
 
+/**
+ * Dev-only sample articles: the demo dashboard's published articles (loaded lazily, as that
+ * module reads MOCK_ARTICLES from this file). Empty in production.
+ */
+async function devArticles(): Promise<ShopifyArticle[]> {
+  if (!devSamplesEnabled()) return [];
+  const { demoJournalArticles } = await import('@/lib/content/demo-catalog');
+  return demoJournalArticles();
+}
+
 /** Dev-only sample result. Returns an empty result in production. */
-function sampleArticles(first: number, tags: string[] = []): BlogArticlesResult {
-  if (!devSamplesEnabled()) return { articles: [], pageInfo: EMPTY_PAGE };
-  const list = tags.length
-    ? MOCK_ARTICLES.filter((a) => tags.some((t) => hasTag(a, t)))
-    : MOCK_ARTICLES;
+async function sampleArticles(first: number, tags: string[] = []): Promise<BlogArticlesResult> {
+  const all = await devArticles();
+  const list = tags.length ? all.filter((a) => tags.some((t) => hasTag(a, t))) : all;
   return { articles: list.slice(0, first), pageInfo: EMPTY_PAGE };
 }
 
@@ -204,6 +214,8 @@ export async function getBlogArticles(
   options: { tags?: string[] } = {}
 ): Promise<BlogArticlesResult> {
   const tags = options.tags ?? [];
+  // Local development without a store: the demo dashboard's Journal (one page).
+  if (devSamplesEnabled()) return after ? { articles: [], pageInfo: EMPTY_PAGE } : sampleArticles(first, tags);
   try {
     const client = getStorefrontClient();
     const query = `
@@ -292,7 +304,8 @@ export async function getRelatedArticles(article: ShopifyArticle, count = 3): Pr
 }
 
 export async function getArticleByHandle(handle: string): Promise<ShopifyArticle | null> {
-  const sample = () => (devSamplesEnabled() ? MOCK_ARTICLES.find((a) => a.handle === handle) ?? null : null);
+  const sample = async () => (await devArticles()).find((a) => a.handle === handle) ?? null;
+  if (devSamplesEnabled()) return sample();
   try {
     const client = getStorefrontClient();
     const query = `

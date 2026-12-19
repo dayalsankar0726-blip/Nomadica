@@ -11,41 +11,73 @@ import {
 } from "@mui/material";
 import { GripVertical, LayoutTemplate, Plus } from "lucide-react";
 import { ShowSwitch } from "./fields";
+import { LAYOUT_INFO } from "./ProductSectionFields";
 import { ActionsHeader, DARK, ListCard, RowActions, ShownHeader, SrOnly, TABLE_SX, Thumb, from } from "./ListTable";
-import { SECTION_INFO, SECTION_TYPES, type SectionType } from "@/lib/content/sections";
+import { DEFAULT_ABOUT, DEFAULT_JOURNEY_BANNER, DEFAULT_TICKER, FREE_SHIPPING_TOKEN, SECTION_INFO, SECTION_TYPES, type SectionType } from "@/lib/content/sections";
 import { createSection, deleteSection, importDefaultLayout, reorderSections, setSectionActive, type ActionResult } from "../actions";
+import { describeCollectionRow, useCollectionOptions, type CollectionOption } from "./useCollectionOptions";
 
 export type ListedSection = { id: string; type: SectionType; position: number; is_active: boolean; data: Record<string, unknown> };
 type Notice = { kind: "success" | "error"; text: string };
 
+/** What the list needs to name collection rows the way the website shows them. */
+type CollectionContext = { collections: CollectionOption[]; order: string[] };
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const count = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
+const first = (v: unknown): Record<string, unknown> => (Array.isArray(v) && v[0] && typeof v[0] === "object" ? (v[0] as Record<string, unknown>) : {});
+
 /** A one-line description and a thumbnail, so staff recognise each section in the list. */
-function describe(s: ListedSection): { title: string; detail: string; thumb?: string } {
+function describe(s: ListedSection, ctx: CollectionContext): { title: string; detail: string; thumb?: string } {
   const info = SECTION_INFO[s.type] ?? { label: s.type };
-  const d = s.data as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const d = s.data;
   switch (s.type) {
     case "hero_slider":
-      return { title: info.label, detail: `${d.slides?.length ?? 0} slide(s)`, thumb: d.slides?.[0]?.image };
+      return { title: info.label, detail: `${count(d.slides)} slide(s)`, thumb: str(first(d.slides).image) || undefined };
     case "image_banner":
-      return { title: info.label, detail: d.label || "No title yet", thumb: d.image };
+      return { title: info.label, detail: str(d.label) || "No title yet", thumb: str(d.image) || undefined };
     case "image_grid":
-      return { title: info.label, detail: d.title || `${d.tiles?.length ?? 0} images`, thumb: d.tiles?.[0]?.image };
+      return { title: info.label, detail: str(d.title) || `${count(d.tiles)} images`, thumb: str(first(d.tiles).image) || undefined };
     case "product_row": {
-      const source = d.source === "new" ? "New arrivals" : d.source === "best" ? "Best sellers"
-        : d.collectionHandle ? `Collection: ${d.collectionHandle}` : `Collection no. ${(d.collectionSlot ?? 0) + 1}`;
-      return { title: d.title || info.label, detail: source };
+      const picked = Array.isArray(d.productIds) ? d.productIds.length : 0;
+      const source = d.source === "picked" ? `${picked} picked product${picked === 1 ? "" : "s"}`
+        : d.source === "new" ? "New arrivals" : d.source === "best" ? "Best sellers"
+        : describeCollectionRow(
+            { collectionHandle: str(d.collectionHandle), collectionSlot: typeof d.collectionSlot === "number" ? d.collectionSlot : undefined },
+            ctx.collections,
+            ctx.order,
+          );
+      const layout = LAYOUT_INFO[(str(d.layout) || "scroll") as keyof typeof LAYOUT_INFO]?.label ?? LAYOUT_INFO.scroll.label;
+      const fallback = d.source === "new" ? "New Arrivals" : d.source === "best" ? "Bestsellers" : d.source === "collection" ? "Collection products" : info.label;
+      return { title: str(d.title) || fallback, detail: `${source} · ${layout}` };
     }
     case "text_block":
-      return { title: info.label, detail: d.heading || "No heading yet" };
+      return { title: info.label, detail: str(d.heading) || "No heading yet" };
     case "video_row":
-      return { title: info.label, detail: `${d.title || "Untitled"} · ${d.videos?.length ?? 0} video(s)` };
+      return { title: info.label, detail: `${str(d.title) || "Untitled"} · ${count(d.videos)} video(s)` };
+    case "ticker": {
+      // Saved before it was editable: `{}`, which shows the built-in highlights.
+      const items = Array.isArray(d.items) ? d.items : DEFAULT_TICKER.items;
+      return {
+        title: info.label,
+        detail: items
+          .map((it) => str((it as Record<string, unknown>)?.text).split(FREE_SHIPPING_TOKEN).join("(free-shipping amount)"))
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }
+    case "about":
+      return { title: info.label, detail: str(d.heading) || DEFAULT_ABOUT.heading, thumb: str(d.image) || DEFAULT_ABOUT.image };
+    case "journey_banner":
+      return { title: info.label, detail: str(d.heading) || DEFAULT_JOURNEY_BANNER.heading, thumb: str(d.image) || DEFAULT_JOURNEY_BANNER.image };
     default:
       return { title: info.label, detail: info.help ?? "" };
   }
 }
 
-function Row({ s, busy, onToggle, onDelete }: { s: ListedSection; busy: boolean; onToggle: () => void; onDelete: () => void }) {
+function Row({ s, ctx, busy, onToggle, onDelete }: { s: ListedSection; ctx: CollectionContext; busy: boolean; onToggle: () => void; onDelete: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: s.id });
-  const { title, detail, thumb } = describe(s);
+  const { title, detail, thumb } = describe(s, ctx);
   const info = SECTION_INFO[s.type];
   return (
     <TableRow
@@ -100,8 +132,10 @@ function Row({ s, busy, onToggle, onDelete }: { s: ListedSection; busy: boolean;
   );
 }
 
-export function SectionList({ initial }: { initial: ListedSection[] }) {
+export function SectionList({ initial, collectionOrder }: { initial: ListedSection[]; collectionOrder: string[] }) {
   const router = useRouter();
+  const collections = useCollectionOptions();
+  const ctx: CollectionContext = { collections, order: collectionOrder };
   const [items, setItems] = useState(initial);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [picking, setPicking] = useState(false);
@@ -206,7 +240,7 @@ export function SectionList({ initial }: { initial: ListedSection[] }) {
             <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
               <TableBody>
                 {items.map((s) => (
-                  <Row key={s.id} s={s} busy={pending} onToggle={() => toggle(s)} onDelete={() => setConfirming(s)} />
+                  <Row key={s.id} s={s} ctx={ctx} busy={pending} onToggle={() => toggle(s)} onDelete={() => setConfirming(s)} />
                 ))}
               </TableBody>
             </SortableContext>
@@ -238,7 +272,7 @@ export function SectionList({ initial }: { initial: ListedSection[] }) {
         <DialogTitle>Delete this section?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            &ldquo;{confirming ? describe(confirming).title : ""}&rdquo; will be removed for good. To keep it for later, switch it to Hidden instead.
+            &ldquo;{confirming ? describe(confirming, ctx).title : ""}&rdquo; will be removed for good. To keep it for later, switch it to Hidden instead.
           </DialogContentText>
         </DialogContent>
         <DialogActions>

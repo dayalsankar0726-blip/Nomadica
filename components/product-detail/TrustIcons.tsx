@@ -45,7 +45,7 @@ export const FreeShippingIcon = () => (
 
 /**
  * The store's promises as real text (replaces the features image). Free shipping is
- * shown with its threshold from POLICY.
+ * shown with its threshold from the saved shop rules.
  */
 export function TrustBadges({ freeShippingFrom }: { freeShippingFrom: string }) {
   const items = [

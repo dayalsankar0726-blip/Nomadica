@@ -1,12 +1,12 @@
 // app/support/contact/page.tsx
 import { Mail, Phone, MessageCircle, MapPin } from "lucide-react";
 import type { ReactNode } from "react";
-import { SITE } from "@/lib/site";
+import { getSiteInfo } from "@/lib/settings/server";
 import PolicyLayout, { MailLink, PolicyLink, POLICY_ACCENT } from "@/components/support/PolicyLayout";
 
-// TODO(store owner): set SITE.supportPhone, SITE.whatsappNumber and SITE.registeredAddress in
-// lib/site.ts. Each contact method below only appears once its value is set. Business hours
-// were removed from this page because they aren't confirmed; add them to lib/site.ts if needed.
+// The phone, WhatsApp number and registered address come from the dashboard (Settings →
+// Website details). Each contact method below only appears once its value is set. Business
+// hours were removed from this page because they aren't confirmed.
 
 function ContactRow({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
@@ -26,7 +26,8 @@ function ContactRow({ icon, label, children }: { icon: ReactNode; label: string;
   );
 }
 
-export default function ContactPage() {
+export default async function ContactPage() {
+  const { site } = await getSiteInfo();
   return (
     <PolicyLayout title="Contact Us" intro="We're here to help." showHelpFooter={false}>
       <section aria-labelledby="contact-methods" style={{ marginBottom: "2.5rem" }}>
@@ -40,23 +41,23 @@ export default function ContactPage() {
           <ContactRow icon={<Mail size={22} />} label="Email">
             <MailLink />
             <p style={{ margin: "0.25rem 0 0", fontSize: "0.875rem" }}>
-              For orders, returns or anything else. We reply within {SITE.supportResponse}. Please include your order number if your
+              For orders, returns or anything else. We reply within {site.supportResponse}. Please include your order number if your
               question is about an order.
             </p>
           </ContactRow>
 
-          {SITE.supportPhone && (
+          {site.supportPhone && (
             <ContactRow icon={<Phone size={22} />} label="Phone">
-              <a href={`tel:${SITE.supportPhone.replace(/\s+/g, "")}`} style={{ color: POLICY_ACCENT, fontWeight: 600, textDecoration: "underline" }}>
-                {SITE.supportPhone}
+              <a href={`tel:${site.supportPhone.replace(/\s+/g, "")}`} style={{ color: POLICY_ACCENT, fontWeight: 600, textDecoration: "underline" }}>
+                {site.supportPhone}
               </a>
             </ContactRow>
           )}
 
-          {SITE.whatsappNumber && (
+          {site.whatsappNumber && (
             <ContactRow icon={<MessageCircle size={22} />} label="WhatsApp">
               <a
-                href={`https://wa.me/${SITE.whatsappNumber}`}
+                href={`https://wa.me/${site.whatsappNumber}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{ color: POLICY_ACCENT, fontWeight: 600, textDecoration: "underline" }}
@@ -66,9 +67,9 @@ export default function ContactPage() {
             </ContactRow>
           )}
 
-          {SITE.registeredAddress && (
+          {site.registeredAddress && (
             <ContactRow icon={<MapPin size={22} />} label="Address">
-              <address style={{ fontStyle: "normal" }}>{SITE.registeredAddress}</address>
+              <address style={{ fontStyle: "normal" }}>{site.registeredAddress}</address>
             </ContactRow>
           )}
         </div>

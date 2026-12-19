@@ -5,7 +5,7 @@ import { AccordionItem } from "./AccordionItem";
 import type { ProductDetails } from "./productDetailUtils";
 import { sanitizeDescriptionHtml } from "@/lib/products/description";
 import { deliveryEstimate } from "@/lib/products/delivery";
-import { POLICY } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { formatINR } from "@/lib/pricing";
 import styles from "./ProductDetail.module.css";
 
@@ -30,13 +30,14 @@ interface ProductAccordionsProps {
 }
 
 export function ProductAccordions({ product, isTee }: ProductAccordionsProps) {
+  const { policy } = useSiteSettings();
   const [open, setOpen] = useState<Record<string, boolean>>({ details: true });
   const toggle = (key: string) => setOpen((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const html = sanitizeDescriptionHtml(product.descriptionHtml);
   const materials = lines(product.materials);
   const care = product.care ? lines(product.care) : isTee ? PRINTED_TEE_CARE : [];
-  const estimate = deliveryEstimate();
+  const estimate = deliveryEstimate(policy);
 
   return (
     <div style={{ borderTop: "1px solid rgba(30, 30, 30, 0.12)" }}>
@@ -73,15 +74,15 @@ export function ProductAccordions({ product, isTee }: ProductAccordionsProps) {
 
       <AccordionItem title="Shipping & returns" isOpen={!!open.shipping} onToggle={() => toggle("shipping")}>
         <ul style={{ margin: 0, paddingLeft: "1.25rem", listStyle: "disc", display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-          <li>Orders are packed within {POLICY.processingDays} business days.</li>
+          <li>Orders are packed within {policy.processingDays} business days.</li>
           <li>
-            Delivery takes {POLICY.deliveryDays} business days after dispatch{estimate.total ? ` (usually ${estimate.total} in all)` : ""}.
+            Delivery takes {policy.deliveryDays} business days after dispatch{estimate.total ? ` (usually ${estimate.total} in all)` : ""}.
           </li>
           <li>
-            Free shipping on orders of {formatINR(POLICY.freeShippingThreshold)} or more; {formatINR(POLICY.shippingFee)} below that.
+            Free shipping on orders of {formatINR(policy.freeShippingThreshold)} or more; {formatINR(policy.shippingFee)} below that.
           </li>
           <li>
-            Returns accepted within {POLICY.returnDays} days of delivery. Damaged or wrong items must be reported within {POLICY.damageReportHours} hours of delivery.
+            Returns accepted within {policy.returnDays} days of delivery. Damaged or wrong items must be reported within {policy.damageReportHours} hours of delivery.
           </li>
         </ul>
         <p style={{ margin: "0.75rem 0 0", display: "flex", gap: "1rem", flexWrap: "wrap" }}>

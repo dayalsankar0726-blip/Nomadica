@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { useEditorGuard } from "./useEditorGuard";
 import { useRouter } from "next/navigation";
 import {
   Alert, Avatar, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Paper, Stack, Table, TableBody,
@@ -19,18 +20,20 @@ export function UserManager({ me, people }: { me: string; people: Person[] }) {
   const [confirming, setConfirming] = useState<Person | null>(null);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  const guard = useEditorGuard({ email, password });
 
   function add(e: React.FormEvent) {
     e.preventDefault();
-    startTransition(async () => {
+    startTransition(() => guard.once(async () => {
       const r = await addAdmin({ email, password, role });
       if (r.ok) {
         setMessage({ kind: "success", text: r.message ?? "Added." });
         setEmail("");
         setPassword("");
+        guard.markSaved({ email: "", password: "" });
         router.refresh();
       } else setMessage({ kind: "error", text: r.error });
-    });
+    }));
   }
 
   function remove(p: Person) {
@@ -93,6 +96,8 @@ export function UserManager({ me, people }: { me: string; people: Person[] }) {
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            slotProps={{ htmlInput: { minLength: 10 } }}
+            error={password.length > 0 && password.length < 10}
             helperText="At least 10 characters. Send it to them privately; they can change it under “Change password”."
           />
           <Stack direction="row"><Button type="submit" variant="contained" disabled={pending}>Add person</Button></Stack>

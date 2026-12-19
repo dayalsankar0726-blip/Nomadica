@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { SITE } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 
 export default function ErrorPage({
   error,
@@ -11,6 +11,7 @@ export default function ErrorPage({
   error: unknown;
   retry: () => void;
 }) {
+  const { site } = useSiteSettings();
   useEffect(() => {
     console.error("[app/error]", error);
   }, [error]);
@@ -65,8 +66,8 @@ export default function ErrorPage({
           }}
         >
           Still stuck? Email{" "}
-          <a href={`mailto:${SITE.supportEmail}`} style={{ color: "#6B4E37" }}>
-            {SITE.supportEmail}
+          <a href={`mailto:${site.supportEmail}`} style={{ color: "#6B4E37" }}>
+            {site.supportEmail}
           </a>
           {digest ? ` and quote reference ${digest}.` : "."}
         </p>

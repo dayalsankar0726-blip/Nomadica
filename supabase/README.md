@@ -1,7 +1,8 @@
 # Content admin setup (one time, for the developer)
 
 1. Create a project at supabase.com (free tier is enough; region: Mumbai `ap-south-1`).
-2. **SQL editor:** paste and run `migrations/0001_content.sql`.
+2. **SQL editor:** paste and run `migrations/0001_content.sql`, then `migrations/0002_owner_deletes.sql`
+   (only owners may delete sections and videos). Both are safe to run again.
 3. **Authentication > Sign In / Providers:** keep Email enabled; turn **off** "Allow new users to
    sign up" (staff are added from /admin > People).
 4. **Authentication > URL configuration:** set Site URL to the live site and add

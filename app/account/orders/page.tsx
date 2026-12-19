@@ -6,7 +6,7 @@ import { HelpCircle, Package, Search } from "lucide-react";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { CancelOrderDialog, type CancelDialogOrder } from "@/components/orders/CancelOrderDialog";
 import { formatINR } from "@/lib/pricing";
-import { POLICY } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { AccountShell } from "../_components/AccountShell";
 import { BusyButton } from "../_components/BusyButton";
 import { OrderItemImage, StatusBadge } from "../_components/OrderBits";
@@ -25,6 +25,7 @@ const SORTS: Array<{ key: SortKey; label: string }> = [
 ];
 
 function OrderCard({ order, onEdit, onCancel }: { order: OrderView; onEdit: (target: CancelDialogOrder) => void; onCancel: (target: CancelDialogOrder) => void }) {
+  const { site, policy } = useSiteSettings();
   const [adding, setAdding] = useState(false);
   const [bagMessage, setBagMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const { stage, partial } = order.status;
@@ -134,7 +135,7 @@ function OrderCard({ order, onEdit, onCancel }: { order: OrderView; onEdit: (tar
           </BusyButton>
         )}
         {canRequestReturn(stage, partial) && (
-          <a href={returnMailto(order.orderNumber)} className="acct-btn-outline acct-btn-small">
+          <a href={returnMailto(order.orderNumber, site)} className="acct-btn-outline acct-btn-small">
             Request a return
           </a>
         )}
@@ -160,7 +161,7 @@ function OrderCard({ order, onEdit, onCancel }: { order: OrderView; onEdit: (tar
         )}
         {canRequestReturn(stage, partial) && (
           <p className="acct-hint" style={{ flexBasis: "100%", margin: 0 }}>
-            Returns are accepted within {POLICY.returnDays} days of delivery.
+            Returns are accepted within {policy.returnDays} days of delivery.
           </p>
         )}
       </footer>

@@ -24,6 +24,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: "Collection Not Found - Nomadica",
       description: "The requested collection could not be found.",
       path: `/collections/${handle}`,
+      noIndex: true,
     });
   }
 

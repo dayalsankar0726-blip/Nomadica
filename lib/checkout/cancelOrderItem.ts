@@ -13,11 +13,12 @@
 //     through Razorpay and the refund is recorded on the Shopify order.
 import { cookies } from 'next/headers';
 import { withLock } from '@/lib/checkout/lock';
+import { getSiteInfo } from '@/lib/settings/server';
 import { CheckoutError } from '@/lib/checkout/validation';
 import { devSamplesEnabled } from '@/lib/devMocks';
 import {
   AdminClient,
-  NOT_CANCELLABLE,
+  notCancellableMessage,
   cancelLockKey,
   cancelOrderLocked,
   ownedOrder,
@@ -84,7 +85,7 @@ async function cancelItemLocked(
   if (!order) throw new CheckoutError('Order not found', 404);
   if (order.cancelledAt) throw new CheckoutError('This order has already been cancelled. Please refresh the page.', 409);
   if (!canCustomerCancel({ fulfillmentStatus: order.displayFulfillmentStatus })) {
-    throw new CheckoutError(NOT_CANCELLABLE, 409);
+    throw new CheckoutError(notCancellableMessage((await getSiteInfo()).site), 409);
   }
 
   const lines: AdminLineItem[] = order.lineItems?.nodes || [];

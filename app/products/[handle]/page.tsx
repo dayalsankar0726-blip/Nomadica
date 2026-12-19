@@ -21,6 +21,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: "Product Not Found - Nomadica",
       description: "The requested product could not be found.",
       path: `/products/${handle}`,
+      noIndex: true,
     });
   }
 

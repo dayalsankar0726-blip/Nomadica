@@ -1,18 +1,19 @@
 // lib/content/demo-actions.ts
 //
 // What the admin's server actions do in local demo mode: the same checks, but the changes go
-// to the in-memory demo store (lib/content/demo.ts) instead of Supabase. The public website
-// is never touched.
+// to the in-memory demo store (lib/content/demo.ts) instead of Supabase. The live website is
+// never touched; the website running on this dev server shows the demo changes.
 import { NEW_SECTION_DATA, SECTION_TYPES, parseSectionData, type SectionType } from './sections';
 import { youTubeId } from './links';
-import { DEMO_ADMIN, demoStore, resetDemoStore } from './demo';
+import { DEMO_ADMIN, demoStore, seedDemoSections } from './demo';
 
 type Result = { ok: true; message?: string; id?: string } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
-const DEMO_NOTE = ' (Demo: the real website is not changed.)';
+const DEMO_NOTE = ' (Demo: only the website on this computer shows it.)';
 
 export function demoImportDefaultLayout(): Result {
-  resetDemoStore();
+  // Only the layout: videos and uploaded pictures (used by products too) stay.
+  demoStore().sections = seedDemoSections();
   return { ok: true };
 }
 

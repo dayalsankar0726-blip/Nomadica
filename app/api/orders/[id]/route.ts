@@ -17,7 +17,7 @@ export async function GET(
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
-  const matches = (edge: any) => {
+  const matches = (edge: { node: { id: string; orderNumber?: string | null } }) => {
     const node = edge.node;
     const number = String(node.orderNumber || '').replace(/^#|^NMD-/, '');
     return node.id === id || node.orderNumber === id || number === id.replace(/^#|^NMD-/, '');

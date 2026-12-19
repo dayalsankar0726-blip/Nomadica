@@ -68,6 +68,41 @@ export const COLOR_HEX_MAP: Record<string, string> = {
   "Original": "#D4C5B0",
 };
 
+/** Plain colour names used when a colour only has a code like "#D4C5B0". */
+const NAMED_SWATCHES: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(COLOR_HEX_MAP).filter(([name]) => name !== "Original")),
+  Sand: "#D4C5B0",
+  Charcoal: "#4A4A4A",
+  Cream: "#F3EBDD",
+};
+
+const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
+function toRgb(hex: string): [number, number, number] {
+  let h = hex.replace("#", "");
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+/**
+ * A colour name people (and screen readers) understand. Sample and some Shopify data store a
+ * colour only as a code ("#D4C5B0"); that becomes the nearest named colour ("Sand").
+ */
+export function colourLabel(name?: string | null, hex?: string | null): string {
+  const n = (name ?? "").trim();
+  if (n && !HEX_RE.test(n) && n.toLowerCase() !== "original") return n;
+  const code = HEX_RE.test(n) ? n : (hex ?? "").trim();
+  if (!HEX_RE.test(code)) return n && n.toLowerCase() !== "original" ? n : "Original";
+  const [r, g, b] = toRgb(code);
+  let best = "Original";
+  let bestDist = Infinity;
+  for (const [label, value] of Object.entries(NAMED_SWATCHES)) {
+    const [r2, g2, b2] = toRgb(value);
+    const dist = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2;
+    if (dist < bestDist) { bestDist = dist; best = label; }
+  }
+  return best;
+}
+
 // Known multi-word colors in the shop
 const MULTI_WORD_COLORS = [
   "navy blue",

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/content/auth";
 import { Alert } from "@mui/material";
 import { collectionsBackend } from "@/lib/content/collections-backend";
 import type { AdminCollectionSummary } from "@/lib/content/collections";
@@ -6,6 +7,8 @@ import { PageHeader } from "../../_components/PageHeader";
 import { ShopifyNotConnected } from "../../_components/ShopifyNotConnected";
 
 export default async function CollectionsPage({ searchParams }: { searchParams: Promise<{ missing?: string }> }) {
+  // Each page checks again: the shared layout alone is not a security boundary.
+  await requireAdmin();
   const { missing } = await searchParams;
   const backend = await collectionsBackend();
   let items: AdminCollectionSummary[] | null = null;

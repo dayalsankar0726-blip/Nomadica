@@ -6,12 +6,15 @@ import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 // Set dynamic to avoid conflicts with our no-store global fetch rules
 export const dynamic = 'force-dynamic';
 
+/** Product or collection list result: only the handles are read. */
+type HandleEdges = { edges?: Array<{ node: { handle: string } }> };
+
 async function fetchProductHandles(): Promise<string[]> {
   try {
     const client = getStorefrontClient();
-    const data: any = await client.request(STOREFRONT_QUERIES.GET_PRODUCTS, { first: 100 });
+    const data: { products?: HandleEdges } | null | undefined = await client.request(STOREFRONT_QUERIES.GET_PRODUCTS, { first: 100 });
     const edges = data?.products?.edges || [];
-    return edges.map((e: any) => e.node.handle).filter(Boolean);
+    return edges.map((e) => e.node.handle).filter(Boolean);
   } catch (err) {
     console.error("Failed to fetch products for sitemap:", err);
     return [];
@@ -21,9 +24,9 @@ async function fetchProductHandles(): Promise<string[]> {
 async function fetchCollectionHandles(): Promise<string[]> {
   try {
     const client = getStorefrontClient();
-    const data: any = await client.request(STOREFRONT_QUERIES.GET_COLLECTIONS, { first: 100 });
+    const data: { collections?: HandleEdges } | null | undefined = await client.request(STOREFRONT_QUERIES.GET_COLLECTIONS, { first: 100 });
     const edges = data?.collections?.edges || [];
-    return edges.map((e: any) => e.node.handle).filter(Boolean);
+    return edges.map((e) => e.node.handle).filter(Boolean);
   } catch (err) {
     console.error("Failed to fetch collections for sitemap:", err);
     return [];
@@ -94,7 +97,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...staticPaths.map((p) => ({
       url: p.url,
       lastModified: currentDate,
-      changeFrequency: p.changeFrequency as any,
+      changeFrequency: p.changeFrequency as MetadataRoute.Sitemap[number]['changeFrequency'],
       priority: p.priority,
     })),
     ...productPaths,

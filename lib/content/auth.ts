@@ -3,6 +3,7 @@
 // Who may use /admin. A signed-in Supabase user is an admin when they have a row in the
 // `admins` table. The very first owner is created automatically when someone signs in with
 // an email listed in ADMIN_EMAILS (comma separated), so the client never needs SQL.
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { adminConfigured, createServiceClient, createUserClient } from './supabase-server';
 import { DEMO_ADMIN, isDemo } from './demo';
@@ -21,8 +22,8 @@ function bootstrapEmails(): string[] {
     .filter(Boolean);
 }
 
-/** The signed-in admin, or null when signed out or not an admin. */
-export async function getAdmin(): Promise<Admin | null> {
+/** The signed-in admin, or null when signed out or not an admin. Looked up once per request. */
+export const getAdmin = cache(async (): Promise<Admin | null> => {
   if (await isDemo()) return DEMO_ADMIN; // Local "Try the demo" only (lib/content/demo.ts).
   if (!adminConfigured()) return null;
   const supabase = await createUserClient();
@@ -34,8 +35,15 @@ export async function getAdmin(): Promise<Admin | null> {
   const { data: row } = await service.from('admins').select('role').eq('user_id', user.id).maybeSingle();
   if (row) return { userId: user.id, email: user.email, role: row.role as AdminRole };
 
-  // First sign-in of an owner named in ADMIN_EMAILS.
-  if (bootstrapEmails().includes(user.email.toLowerCase())) {
+  // First sign-in of an owner named in ADMIN_EMAILS. Only while the admin has no owner yet,
+  // and only for a confirmed email: otherwise anyone could sign up with that address, and a
+  // person an owner removed would come straight back as owner on their next sign-in.
+  if (bootstrapEmails().includes(user.email.toLowerCase()) && user.email_confirmed_at) {
+    const { count, error: countError } = await service
+      .from('admins')
+      .select('user_id', { count: 'exact', head: true })
+      .eq('role', 'owner');
+    if (countError || (count ?? 0) > 0) return null;
     const { error: insertError } = await service
       .from('admins')
       .upsert({ user_id: user.id, email: user.email.toLowerCase(), role: 'owner' }, { onConflict: 'user_id' });
@@ -43,7 +51,7 @@ export async function getAdmin(): Promise<Admin | null> {
     console.error('Could not create the first admin:', insertError.message);
   }
   return null;
-}
+});
 
 /** For admin pages: the admin, or a redirect to the login page. */
 export async function requireAdmin(): Promise<Admin> {

@@ -3,6 +3,7 @@
 // a header bar (back, delete, Save draft, Publish), a cover image with Visibility and
 // Preview cards on the left, and the article text on the right.
 import { useRef, useState, useTransition } from "react";
+import { useEditorGuard } from "./useEditorGuard";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -113,13 +114,16 @@ export function ArticleEditor({ article }: { article: AdminArticle | null }) {
 
   const live = !isNew && article.published;
 
+  const form = { title, author, tags, summary, body, imageUrl, imageAlt, published };
+  const guard = useEditorGuard(form);
+
   function save(mode: "draft" | "publish" | "keep") {
     setTriedSave(true);
     if (!imageUrl) return setToast({ kind: "error", text: "Add a cover image before saving." });
     if (!title.trim()) return setToast({ kind: "error", text: "Give the article a title." });
     if (!body.trim()) return setToast({ kind: "error", text: "Write the article before saving." });
     const nextPublished = mode === "keep" ? published : mode === "publish";
-    startTransition(async () => {
+    startTransition(() => guard.once(async () => {
       const r = await saveArticle(article?.id ?? null, {
         title,
         body,
@@ -134,17 +138,18 @@ export function ArticleEditor({ article }: { article: AdminArticle | null }) {
       });
       if (!r.ok) return setToast({ kind: "error", text: r.error });
       setPublished(nextPublished);
+      guard.markSaved({ ...form, published: nextPublished });
       setToast({ kind: "success", text: r.message ?? "Saved." });
       if (isNew && r.id) router.replace(`/admin/articles/${numericId(r.id)}`);
       else router.refresh();
-    });
+    }));
   }
 
   return (
     <Box component="form" noValidate onSubmit={(e: React.FormEvent) => { e.preventDefault(); save(live ? "keep" : "publish"); }}>
       <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: 2.5, display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-        <Tooltip title="Back to articles">
-          <IconButton component={Link} href="/admin/articles" aria-label="Back to articles" sx={{ border: "1px solid #EAE2D7", borderRadius: 2.5 }}>
+        <Tooltip title="Back to Journal">
+          <IconButton component={Link} href="/admin/articles" aria-label="Back to Journal" sx={{ border: "1px solid #EAE2D7", borderRadius: 2.5 }}>
             <ArrowLeft size={18} />
           </IconButton>
         </Tooltip>

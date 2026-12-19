@@ -1,7 +1,42 @@
 import Link from "next/link";
 import Image from "next/image";
+import { DEFAULT_ABOUT, type SectionData } from "@/lib/content/sections";
+import { isImageUrl, isSafeHref } from "@/lib/content/links";
 
-export function AboutSection() {
+type AboutData = SectionData<"about">;
+
+const PARAGRAPH_STYLE: React.CSSProperties = {
+  fontFamily: "'Montserrat', sans-serif",
+  fontSize: "0.95rem",
+  color: "rgba(30, 30, 30, 0.7)",
+  lineHeight: 1.8,
+  margin: 0,
+};
+
+/** A paragraph with the first match of `linkText` turned into a link. */
+function Paragraph({ text, linkText, linkHref, last }: { text: string; linkText: string; linkHref: string; last: boolean }) {
+  const at = linkText && isSafeHref(linkHref) ? text.indexOf(linkText) : -1;
+  return (
+    <p style={{ ...PARAGRAPH_STYLE, ...(last ? { marginBottom: "0.5rem" } : null) }}>
+      {at === -1 ? text : (
+        <>
+          {text.slice(0, at)}
+          <Link href={linkHref} style={{ color: "#6B4E37", textDecoration: "underline", textUnderlineOffset: "3px" }}>
+            {linkText}
+          </Link>
+          {text.slice(at + linkText.length)}
+        </>
+      )}
+    </p>
+  );
+}
+
+/** The brand story block, edited in the dashboard (Home page → About Nomadica). */
+export function AboutSection(props: Partial<AboutData>) {
+  const d: AboutData = { ...DEFAULT_ABOUT, ...props };
+  const image = isImageUrl(d.image) ? d.image : DEFAULT_ABOUT.image;
+  const paragraphs = d.paragraphs.filter((p) => p.trim());
+  const showButton = !!d.buttonText.trim() && isSafeHref(d.buttonHref);
   return (
     <section aria-labelledby="home-about-title" style={{ backgroundColor: "#F5F3F0", padding: "clamp(2rem, 5vw, 5rem) 1.5rem" }}>
       <style>{`
@@ -32,8 +67,8 @@ export function AboutSection() {
           }}
         >
           <Image
-            src="/About-us.jpg"
-            alt=""
+            src={image}
+            alt={d.imageAlt}
             fill
             sizes="(max-width: 768px) 100vw, 45vw"
             style={{ objectFit: "cover" }}
@@ -54,106 +89,56 @@ export function AboutSection() {
               margin: 0,
             }}
           >
-            About Nomadica
+            {d.heading}
           </h2>
 
-          <p
-            style={{
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: "0.95rem",
-              color: "rgba(30, 30, 30, 0.7)",
-              lineHeight: 1.8,
-              margin: 0,
-            }}
-          >
-            Born from a passion for travel and timeless design, Nomadica celebrates the spirit of exploration through premium apparel. Each piece is thoughtfully crafted to reflect the beauty of destinations, wildlife, and adventures that inspire us to wander.
-          </p>
+          {paragraphs.map((text, i) => (
+            <Paragraph key={i} text={text} linkText={d.linkText} linkHref={d.linkHref} last={i === paragraphs.length - 1} />
+          ))}
 
-          <p
-            style={{
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: "0.95rem",
-              color: "rgba(30, 30, 30, 0.7)",
-              lineHeight: 1.8,
-              margin: 0,
-              marginBottom: "0.5rem",
-            }}
-          >
-            We believe in quality over quantity,{" "}
-            <Link href="/brand/sustainability" style={{ color: "#6B4E37", textDecoration: "underline", textUnderlineOffset: "3px" }}>
-              sustainability over fast fashion
-            </Link>
-            , and designs that tell stories.
-          </p>
-
-          {/* List Features */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", marginBottom: "1rem" }}>
-            {/* Item 1 */}
-            <div
-              className="about-feature"
-              style={{
-                paddingLeft: "1rem",
-                borderLeft: "2px solid #c4a77d",
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: "'Playfair Display', serif",
-                  fontSize: "1.2rem",
-                  fontWeight: 600,
-                  color: "#1E1E1E",
-                  lineHeight: 1.2,
-                }}
-              >
-                Premium Quality
-              </span>
-              <span
-                style={{
-                  fontFamily: "'Montserrat', sans-serif",
-                  fontSize: "0.9rem",
-                  color: "rgba(30, 30, 30, 0.75)",
-                  lineHeight: 1.4,
-                }}
-              >
-                Soft, durable fabrics that feel as good as they look
-              </span>
+          {d.features.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", marginBottom: "1rem" }}>
+              {d.features.map((f, i) => (
+                <div
+                  key={i}
+                  className="about-feature"
+                  style={{
+                    paddingLeft: "1rem",
+                    borderLeft: "2px solid #c4a77d",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "'Playfair Display', serif",
+                      fontSize: "1.2rem",
+                      fontWeight: 600,
+                      color: "#1E1E1E",
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {f.title}
+                  </span>
+                  {f.text && (
+                    <span
+                      style={{
+                        fontFamily: "'Montserrat', sans-serif",
+                        fontSize: "0.9rem",
+                        color: "rgba(30, 30, 30, 0.75)",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {f.text}
+                    </span>
+                  )}
+                </div>
+              ))}
             </div>
+          )}
 
-            {/* Item 2 */}
-            <div
-              className="about-feature"
-              style={{
-                paddingLeft: "1rem",
-                borderLeft: "2px solid #c4a77d",
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: "'Playfair Display', serif",
-                  fontSize: "1.2rem",
-                  fontWeight: 600,
-                  color: "#1E1E1E",
-                  lineHeight: 1.2,
-                }}
-              >
-                Unique Designs
-              </span>
-              <span
-                style={{
-                  fontFamily: "'Montserrat', sans-serif",
-                  fontSize: "0.9rem",
-                  color: "rgba(30, 30, 30, 0.75)",
-                  lineHeight: 1.4,
-                }}
-              >
-                Original artwork celebrating travel and adventure
-              </span>
-            </div>
-          </div>
-
+          {showButton && (
           <div>
             <Link
-              href="/brand/about"
+              href={d.buttonHref}
               className="about-cta"
               style={{
                 display: "inline-flex",
@@ -167,11 +152,13 @@ export function AboutSection() {
                 fontSize: "0.8125rem",
                 fontWeight: 600,
                 letterSpacing: "0.08em",
+                textTransform: "uppercase",
               }}
             >
-              LEARN MORE ABOUT US
+              {d.buttonText}
             </Link>
           </div>
+          )}
         </div>
       </div>
     </section>

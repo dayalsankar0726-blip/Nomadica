@@ -4,6 +4,8 @@
 // (lib/checkout/validation.ts), so both give the shopper the same friendly message.
 // Client-safe: no server imports.
 
+import { PIN_STARTS_WITH_ZERO, pinCodeMessage } from '@/lib/products/delivery';
+
 /** Indian states and union territories, for the State dropdown. */
 export const INDIAN_STATES = [
   'Andaman and Nicobar Islands',
@@ -116,12 +118,13 @@ export function validateShippingFields(values: ShippingValues): Partial<Record<S
   for (const f of ['firstName', 'lastName', 'address1', 'city', 'province'] as const) {
     if (!v(f)) errors[f] = FIELD_MESSAGES[f];
   }
-  if (!isValidPin(v('zip'))) errors.zip = FIELD_MESSAGES.zip;
+  if (!isValidPin(v('zip'))) errors.zip = pinCodeMessage(v('zip'), FIELD_MESSAGES.zip);
   return errors;
 }
 
 /** The field a server error message belongs to, so it can be shown next to that field. */
 export function fieldForMessage(message: string | null | undefined): ShippingField | null {
+  if (message === PIN_STARTS_WITH_ZERO) return 'zip';
   const entry = (Object.entries(FIELD_MESSAGES) as [ShippingField, string][]).find(([, m]) => m === message);
   return entry ? entry[0] : null;
 }

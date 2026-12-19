@@ -1,7 +1,15 @@
 import Link from "next/link";
 import Image from "next/image";
+import { DEFAULT_JOURNEY_BANNER, type SectionData } from "@/lib/content/sections";
+import { isImageUrl, isSafeHref } from "@/lib/content/links";
 
-export function JourneyBanner() {
+type JourneyData = SectionData<"journey_banner">;
+
+/** The closing banner, edited in the dashboard (Home page → Journey banner). */
+export function JourneyBanner(props: Partial<JourneyData>) {
+  const d: JourneyData = { ...DEFAULT_JOURNEY_BANNER, ...props };
+  const image = isImageUrl(d.image) ? d.image : DEFAULT_JOURNEY_BANNER.image;
+  const showButton = !!d.buttonText.trim() && isSafeHref(d.buttonHref);
   return (
     <section
       style={{
@@ -19,8 +27,8 @@ export function JourneyBanner() {
         @media (prefers-reduced-motion: reduce) { .journey-cta, .journey-cta:hover { transition: none; transform: none; } }
       `}</style>
       <Image
-        src="/paddy-img.jpg"
-        alt=""
+        src={image}
+        alt={d.imageAlt}
         fill
         sizes="100vw"
         style={{
@@ -66,9 +74,10 @@ export function JourneyBanner() {
             textShadow: "0 2px 6px rgba(0,0,0,0.35)",
           }}
         >
-          Start Your Journey
+          {d.heading}
         </h2>
 
+        {d.text && (
         <p
           style={{
             fontFamily: "'Montserrat', sans-serif",
@@ -78,11 +87,13 @@ export function JourneyBanner() {
             textShadow: "0 1px 4px rgba(0,0,0,0.35)",
           }}
         >
-          Travel-inspired apparel for every journey
+          {d.text}
         </p>
+        )}
 
+        {showButton && (
         <Link
-          href="/shop"
+          href={d.buttonHref}
           className="journey-cta"
           style={{
             display: "inline-flex",
@@ -99,10 +110,12 @@ export function JourneyBanner() {
             fontWeight: 600,
             letterSpacing: "0.1em",
             boxShadow: "0 4px 12px rgba(0, 0, 0, 0.25)",
+            textTransform: "uppercase",
           }}
         >
-          SHOP THE COLLECTION
+          {d.buttonText}
         </Link>
+        )}
       </div>
     </section>
   );

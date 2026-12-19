@@ -2,7 +2,7 @@
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_PRODUCTS, formatProductGraphQL } from '@/utils/mockData';
+import { sampleProductNodes } from '@/lib/content/demo-catalog';
 import { NextResponse, NextRequest } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 
@@ -30,17 +30,18 @@ export async function GET(request: NextRequest) {
   }
 
   // Fallback to mock search
-  const filtered = query.length > 0
-    ? MOCK_PRODUCTS.filter(p =>
-        p.name.toLowerCase().includes(query.toLowerCase()) ||
-        p.category.toLowerCase().includes(query.toLowerCase()) ||
-        p.description.toLowerCase().includes(query.toLowerCase())
+  // The same sample shop as every other page (the demo dashboard's, in development).
+  const all = sampleProductNodes();
+  const q = query.toLowerCase();
+  const filtered = q.length > 0
+    ? all.filter(p =>
+        p.title.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
       )
-    : MOCK_PRODUCTS;
+    : all;
 
-  const edges = filtered.slice(0, first).map(product => ({
-    node: formatProductGraphQL(product)
-  }));
+  const edges = filtered.slice(0, first).map(node => ({ node }));
 
   return NextResponse.json({
     search: {

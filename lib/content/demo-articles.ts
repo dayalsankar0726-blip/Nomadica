@@ -1,12 +1,13 @@
 // lib/content/demo-articles.ts
 //
-// A pretend Journal blog for local demo mode: the sample articles kept in this dev server's
-// memory. Same behaviour as the real backend, but nothing reaches Shopify.
+// A pretend Journal blog for local demo mode: the website's sample articles
+// (MOCK_ARTICLES in lib/shopify/journal.ts) kept in this dev server's memory. The local
+// website's Journal reads them through lib/content/demo-catalog.ts, so edits show there.
+// Same behaviour as the real backend, but nothing reaches Shopify.
 import { MOCK_ARTICLES } from '@/lib/shopify/journal';
 import type { ArticlesBackend } from './articles-backend';
 import { summaryToHtml, textToArticleHtml, type AdminArticle } from './articles';
 
-const PHOTOS = ['/paddy-img.jpg', '/About-us.jpg', '/sand-banner.jpg', '/beach-bg.jpg'];
 const gid = (n: number) => `gid://shopify/Article/${n}`;
 
 function seed(): AdminArticle[] {
@@ -16,7 +17,7 @@ function seed(): AdminArticle[] {
     title: a.title,
     author: a.authorV2.name,
     tags: a.tags,
-    imageUrl: PHOTOS[i % PHOTOS.length],
+    imageUrl: a.image.url || null,
     imageAlt: a.image.altText ?? '',
     published: true,
     publishedAt: a.publishedAt,
@@ -43,8 +44,16 @@ function seed(): AdminArticle[] {
   return samples;
 }
 
-const g = globalThis as unknown as { __nomadicaDemoArticles?: AdminArticle[] };
-const store = () => (g.__nomadicaDemoArticles ??= seed());
+const g = globalThis as unknown as { __nomadicaDemoArticlesV2?: AdminArticle[] };
+const store = () => (g.__nomadicaDemoArticlesV2 ??= seed());
+
+/** Every demo article (drafts too), for the local website to filter. */
+export const demoArticleStore = (): readonly AdminArticle[] => store();
+
+/** Back to the sample articles (tests). */
+export function resetDemoArticles(): void {
+  g.__nomadicaDemoArticlesV2 = seed();
+}
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'article';
 
@@ -107,7 +116,7 @@ export const demoArticles: ArticlesBackend = {
     return { ok: true };
   },
   async remove(id) {
-    g.__nomadicaDemoArticles = store().filter((a) => a.id !== id);
+    g.__nomadicaDemoArticlesV2 = store().filter((a) => a.id !== id);
     return { ok: true };
   },
 };

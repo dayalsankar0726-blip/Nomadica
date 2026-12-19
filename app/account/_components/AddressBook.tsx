@@ -7,6 +7,7 @@ import { Dialog } from "./Dialog";
 import { BusyButton } from "./BusyButton";
 import { requestJson } from "../_lib/requestJson";
 import { isValidPin, mobileDigits, normalizeIndianMobile } from "../_lib/validation";
+import { pinCodeMessage } from "@/lib/products/delivery";
 
 const INDIAN_STATES = [
   "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
@@ -43,7 +44,7 @@ function validate(form: FormState): FormErrors {
   if (!form.address1.trim()) errors.address1 = "Please enter the house number, building and street.";
   if (!form.city.trim()) errors.city = "Please enter the city.";
   if (!form.province) errors.province = "Please choose the state.";
-  if (!isValidPin(form.zip)) errors.zip = "Please enter a 6-digit PIN code.";
+  if (!isValidPin(form.zip)) errors.zip = pinCodeMessage(form.zip, "Please enter a 6-digit PIN code.");
   return errors;
 }
 

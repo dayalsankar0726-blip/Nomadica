@@ -3,6 +3,7 @@
 // image gallery with a cover, Visibility / Preview / Collections cards, and a Product details
 // panel with General and Advanced (sizes, colours, per-variant prices and stock) tabs.
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useEditorGuard } from "./useEditorGuard";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,7 +14,7 @@ import {
 import { ArrowLeft, ExternalLink, Percent, Plus, Star, Trash2, Type } from "lucide-react";
 import { htmlToText } from "@/lib/content/collections";
 import {
-  MAX_IMAGES, MAX_OPTIONS, MIN_IMAGES, MAX_VARIANTS, buildVariantRows, isPrintOnDemand,
+  MAX_IMAGES, MAX_OPTIONS, MIN_IMAGES, MAX_VARIANTS, buildVariantRows, isPrintOnDemand, priceProblem,
   type AdminProductDetail, type ProductImage, type ProductStatus, type ProductVariantRow,
 } from "@/lib/content/products";
 import { deleteProduct, listCollectionsForProducts, saveProduct } from "../actions";
@@ -197,6 +198,17 @@ function VariantsTable({ rows, optionNames, lockSku, onChange }: {
 
 // --- Editor ------------------------------------------------------------------------------
 
+/** Example values that match what the option is called. */
+function optionExample(name: string, index: number): string {
+  const n = name.trim().toLowerCase();
+  if (/colou?r|shade/.test(n)) return "Black, White, Olive";
+  if (/size/.test(n)) return "S, M, L, XL";
+  if (/fabric|material/.test(n)) return "Cotton, Linen";
+  if (/fit|style/.test(n)) return "Regular, Oversized";
+  if (n) return "First, Second, Third";
+  return index === 0 ? "S, M, L, XL" : "Black, White, Olive";
+}
+
 export function ProductEditor({ product }: { product: AdminProductDetail | null }) {
   const router = useRouter();
   const isNew = product === null;
@@ -261,20 +273,27 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
     if (parsed.reduce((n, o) => n * o.values.length, 1) <= MAX_VARIANTS) setRows(buildVariantRows(parsed, rows, { price: rows[0]?.price ?? "" }));
   }
 
+  const form = { title, description, status, vendor, productType, tags, images, options, rows, collectionIds, published };
+  const guard = useEditorGuard(form);
+
   function save(mode: "draft" | "publish" | "keep") {
-    if (images.length < MIN_IMAGES) {
+    // Collect every problem so staff can fix them all in one go, not one per click.
+    const problems: string[] = [];
+    if (images.length < MIN_IMAGES) problems.push("Add at least one product image.");
+    if (!title.trim()) problems.push("Add a product name.");
+    if (combos > MAX_VARIANTS) problems.push(`That makes ${combos} combinations. Up to ${MAX_VARIANTS} can be managed here.`);
+    const priceIssue = rows.map((r) => priceProblem(r.price)).find(Boolean);
+    const compareIssue = rows.map((r) => (r.compareAtPrice.trim() ? priceProblem(r.compareAtPrice) : null)).find(Boolean);
+    if (priceIssue) problems.push(priceIssue);
+    if (compareIssue) problems.push(`Original price: ${compareIssue}`);
+    if (problems.length) {
       setTriedSave(true);
-      return setToast({ kind: "error", text: "Add at least one product image before saving." });
-    }
-    if (!title.trim()) return setToast({ kind: "error", text: "Product name is required." });
-    if (combos > MAX_VARIANTS) return setToast({ kind: "error", text: `That makes ${combos} combinations. Up to ${MAX_VARIANTS} can be managed here.` });
-    if (rows.some((r) => !r.price.trim())) {
-      setTab(samePrice ? "general" : "advanced");
-      return setToast({ kind: "error", text: "Add a price." });
+      if (priceIssue || compareIssue) setTab(samePrice ? "general" : "advanced");
+      return setToast({ kind: "error", text: problems.length === 1 ? problems[0] : `Fix ${problems.length} things before saving: ${problems.join(" ")}` });
     }
     const nextStatus: ProductStatus = mode === "draft" ? "DRAFT" : mode === "publish" ? "ACTIVE" : status;
     const nextPublished = mode === "publish" ? true : published;
-    startTransition(async () => {
+    startTransition(() => guard.once(async () => {
       const r = await saveProduct(product?.id ?? null, {
         title,
         description,
@@ -292,10 +311,11 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
       if (!r.ok) return setToast({ kind: "error", text: r.error });
       setStatus(nextStatus);
       setPublished(nextPublished);
+      guard.markSaved({ ...form, status: nextStatus, published: nextPublished });
       if (isNew && r.id) return router.replace(`/admin/products/${numericId(r.id)}`);
       setToast({ kind: "success", text: r.message ?? "Saved." });
       router.refresh();
-    });
+    }));
   }
 
   function confirmDelete() {
@@ -315,8 +335,8 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
     <Box component="form" noValidate onSubmit={(e: React.FormEvent) => { e.preventDefault(); save(live ? "keep" : "publish"); }}>
       {/* Header bar */}
       <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: 2.5, display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-        <Tooltip title="Back to products">
-          <IconButton component={Link} href="/admin/products" aria-label="Back to products" sx={{ border: "1px solid #EAE2D7", borderRadius: 2.5 }}>
+        <Tooltip title="Back to Shop All">
+          <IconButton component={Link} href="/admin/products" aria-label="Back to Shop All" sx={{ border: "1px solid #EAE2D7", borderRadius: 2.5 }}>
             <ArrowLeft size={18} />
           </IconButton>
         </Tooltip>
@@ -509,11 +529,11 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
                     <Box key={i} sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", sm: "160px 1fr auto" }, alignItems: "start" }}>
                       <Box>
                         <Label>Option name</Label>
-                        <TextField fullWidth value={o.name} placeholder="Size" onChange={(e) => changeOptions(options.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} slotProps={{ htmlInput: { "aria-label": `Option ${i + 1} name` } }} />
+                        <TextField fullWidth value={o.name} placeholder={i === 0 ? "Size" : "Colour"} onChange={(e) => changeOptions(options.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} slotProps={{ htmlInput: { "aria-label": `Option ${i + 1} name` } }} />
                       </Box>
                       <Box>
                         <Label>Values</Label>
-                        <TextField fullWidth value={o.valuesText} placeholder="S, M, L, XL" helperText="Separate with commas" onChange={(e) => changeOptions(options.map((x, j) => (j === i ? { ...x, valuesText: e.target.value } : x)))} slotProps={{ htmlInput: { "aria-label": `Option ${i + 1} values` } }} />
+                        <TextField fullWidth value={o.valuesText} placeholder={optionExample(o.name, i)} helperText="Separate with commas" onChange={(e) => changeOptions(options.map((x, j) => (j === i ? { ...x, valuesText: e.target.value } : x)))} slotProps={{ htmlInput: { "aria-label": `Option ${i + 1} values` } }} />
                       </Box>
                       <Tooltip title="Remove option">
                         <IconButton aria-label={`Remove option ${o.name || i + 1}`} color="error" onClick={() => changeOptions(options.filter((_, j) => j !== i))} sx={{ mt: { sm: 3.5 } }}><Trash2 size={18} /></IconButton>

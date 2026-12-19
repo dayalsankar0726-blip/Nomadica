@@ -273,6 +273,11 @@ export default function SearchClient() {
 
           {q.length < MIN_CHARS && (
             <div style={{ marginTop: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+              {q.length > 0 && (
+                <p role="status" style={{ textAlign: "center", fontFamily: FONTS.sans, fontSize: "0.9rem", color: COLORS.charcoal, margin: 0 }}>
+                  Type at least {MIN_CHARS} letters to search.
+                </p>
+              )}
               {recent.length > 0 && (
                 <div style={{ textAlign: "center" }}>
                   <p style={{ fontFamily: FONTS.sans, fontSize: "0.75rem", letterSpacing: "0.12em", textTransform: "uppercase", color: COLORS.charcoal, marginBottom: "0.5rem" }}>Recent searches</p>

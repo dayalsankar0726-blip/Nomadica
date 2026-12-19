@@ -14,9 +14,10 @@ export type HeroSlide = {
 };
 
 /**
- * Slides come from the "banner" metaobjects in Shopify (placement "hero"), or the built-in
- * artwork until those exist. The artwork has its headline baked in, so each slide repeats
- * the banner title as real text for screen readers and search engines.
+ * Slides come from the home page's "Hero slider" section in the dashboard (/admin > Home
+ * page; see lib/content/read.ts), or the built-in artwork when none is set up. The artwork
+ * has its headline baked in, so each slide repeats the slide title as real text for screen
+ * readers and search engines.
  */
 const INTERVAL_MS = 6000;
 const SWIPE_THRESHOLD_PX = 40;
@@ -103,6 +104,8 @@ export function HeroSection({ slides }: { slides: HeroSlide[] }) {
           outline: 3px solid #FFFFFF; outline-offset: 2px; box-shadow: 0 0 0 5px #6B4E37;
         }
         .hero-frame { aspect-ratio: 2000 / 695; }
+        .hero-bar { justify-content: space-between; }
+        @media (max-width: 639px) { .hero-bar { justify-content: center; } }
         @media (max-width: 767px) { .hero-frame-mobile { aspect-ratio: 4 / 5; } }
         .hero-ctrl { transition: transform 0.2s ease; }
         .hero-ctrl:hover { transform: scale(1.08); }
@@ -197,45 +200,26 @@ export function HeroSection({ slides }: { slides: HeroSlide[] }) {
           <ChevronRight size={22} color="#1E1E1E" aria-hidden="true" />
         </button>
 
-        {/* Shop CTA over the banner on larger screens */}
-        <Link
-          href="/shop/new-arrivals"
-          className="hero-cta hidden md:inline-flex"
-          style={{
-            position: "absolute",
-            left: "clamp(1.5rem, 4vw, 4rem)",
-            bottom: "clamp(1.25rem, 3vw, 2.5rem)",
-            zIndex: 20,
-            alignItems: "center",
-            minHeight: "48px",
-            padding: "0.75rem 1.75rem",
-            borderRadius: "4px",
-            color: "#FFFFFF",
-            textDecoration: "none",
-            fontFamily: "'Montserrat', sans-serif",
-            fontSize: "0.875rem",
-            fontWeight: 600,
-            letterSpacing: "0.08em",
-            textTransform: "uppercase",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.25)",
-          }}
-        >
-          Shop New Arrivals
-        </Link>
+      </div>
 
-        {/* Dots + pause/play */}
-        <div
-          className="bottom-1 md:bottom-4"
-          style={{
-            position: "absolute",
-            left: "50%",
-            transform: "translateX(-50%)",
-            display: "flex",
-            alignItems: "center",
-            gap: "0.25rem",
-            zIndex: 20,
-          }}
-        >
+      {/*
+        Controls and the shop button sit in a bar under the banner, never on top of it: the banner
+        artwork has its own headline, "Shop now" button and feature strip printed into the picture,
+        and anything placed over it covered those words.
+      */}
+      <div
+        className="hero-bar"
+        style={{
+          backgroundColor: "#FAF9F7",
+          borderBottom: "1px solid #EFE7DD",
+          padding: "0.5rem clamp(1rem, 4vw, 4rem)",
+          display: "flex",
+          alignItems: "center",
+          gap: "0.75rem",
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.125rem" }}>
           {slides.map((slide, index) => {
             const active = currentSlide === index;
             return (
@@ -261,11 +245,10 @@ export function HeroSection({ slides }: { slides: HeroSlide[] }) {
                 <span
                   aria-hidden="true"
                   style={{
-                    width: active ? "14px" : "10px",
-                    height: active ? "14px" : "10px",
-                    borderRadius: "50%",
-                    backgroundColor: active ? "#E65A00" : "rgba(255, 255, 255, 0.85)",
-                    boxShadow: "0 0 0 1px rgba(0,0,0,0.35)",
+                    width: active ? "28px" : "10px",
+                    height: "10px",
+                    borderRadius: "999px",
+                    backgroundColor: active ? "#6B4E37" : "#CDBBA7",
                     transition: "all 0.3s ease",
                   }}
                 />
@@ -278,7 +261,7 @@ export function HeroSection({ slides }: { slides: HeroSlide[] }) {
               className="hero-ctrl"
               onClick={() => setUserPaused((p) => !p)}
               aria-label={userPaused ? "Play slideshow" : "Pause slideshow"}
-              style={{ ...controlButton, marginLeft: "0.25rem", boxShadow: "0 2px 6px rgba(0,0,0,0.25)" }}
+              style={{ ...controlButton, marginLeft: "0.25rem", boxShadow: "none", border: "1px solid #E2D6C8" }}
             >
               {userPaused ? (
                 <Play size={16} color="#1E1E1E" aria-hidden="true" />
@@ -288,10 +271,7 @@ export function HeroSection({ slides }: { slides: HeroSlide[] }) {
             </button>
           )}
         </div>
-      </div>
 
-      {/* On phones the banner is short, so the CTA sits below it instead of on top. */}
-      <div className="md:hidden" style={{ backgroundColor: "#FAF9F7", padding: "0.75rem 1rem", textAlign: "center" }}>
         <Link
           href="/shop/new-arrivals"
           className="hero-cta"

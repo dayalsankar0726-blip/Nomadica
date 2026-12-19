@@ -6,28 +6,18 @@ import { api, useApi } from '@/components/api/api';
 import Link from 'next/link';
 import Image from 'next/image';
 import { getShopifyImageUrl } from '@/lib/images/shopifyImage';
-
-const DESIRED_ORDER = [
-  'destination-collection',
-  'wildlife-and-safari',
-  'adventure-and-trekking-collections',
-  'travel-quotes',
-  'beach-vibes',
-];
+import { useSiteSettings } from '@/lib/settings/SiteSettingsProvider';
+import { sortByCollectionOrder } from '@/lib/settings/site-settings';
 
 export default function CollectionsPage() {
   const [attempt, setAttempt] = useState(0);
   const { data, loading, error } = useApi(() => api.collections.list(), [attempt]);
+  // Order set in the dashboard (Settings → Website details); others follow in Shopify's order.
+  const { settings } = useSiteSettings();
 
   const collections = data?.collections?.edges?.map((edge: any) => edge.node) || [];
 
-  const sortedCollections = [...collections].sort((a, b) => {
-    const indexA = DESIRED_ORDER.indexOf(a.handle);
-    const indexB = DESIRED_ORDER.indexOf(b.handle);
-    const valA = indexA === -1 ? 999 : indexA;
-    const valB = indexB === -1 ? 999 : indexB;
-    return valA - valB;
-  });
+  const sortedCollections = sortByCollectionOrder(collections, settings.collectionOrder);
 
   return (
     <div

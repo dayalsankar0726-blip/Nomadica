@@ -15,6 +15,8 @@ import { withLock } from '@/lib/checkout/lock';
 import { CheckoutError } from '@/lib/checkout/validation';
 import { devSamplesEnabled } from '@/lib/devMocks';
 import { SITE } from '@/lib/site';
+import { getSiteInfo } from '@/lib/settings/server';
+import type { SiteInfo } from '@/lib/settings/site-settings';
 import {
   CANCEL_NOTE_MAX,
   CancelResult,
@@ -30,9 +32,16 @@ export interface CancelRequest {
   note?: string;
 }
 
-export const NOT_CANCELLABLE =
-  "This order is already being packed or has shipped, so it can't be cancelled here. " +
-  `Please contact ${SITE.supportEmail} and we will help you return it.`;
+/** Said when the order can no longer be cancelled; pass the saved contact details (getSiteInfo). */
+export function notCancellableMessage(site: Pick<SiteInfo, 'supportEmail'> = SITE): string {
+  return (
+    "This order is already being packed or has shipped, so it can't be cancelled here. " +
+    `Please contact ${site.supportEmail} and we will help you return it.`
+  );
+}
+
+/** The message with the built-in support email. Prefer notCancellableMessage(site). */
+export const NOT_CANCELLABLE = notCancellableMessage();
 
 /** Validates the reason and builds the staff note saved on the Shopify order. */
 export function staffNoteFor(reason: string, note?: string): string {
@@ -95,7 +104,7 @@ export async function cancelOrderLocked(
     return { orderNumber: order.name, refund: refund.outcome, refundAmount: refund.amount };
   }
   if (!canCustomerCancel({ fulfillmentStatus: order.displayFulfillmentStatus })) {
-    throw new CheckoutError(NOT_CANCELLABLE, 409);
+    throw new CheckoutError(notCancellableMessage((await getSiteInfo()).site), 409);
   }
 
   // 3. Cancel in Shopify. For a paid order Shopify also records the refund against the

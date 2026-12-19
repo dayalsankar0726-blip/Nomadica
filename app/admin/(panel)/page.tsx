@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/content/auth";
 import { Stack } from "@mui/material";
 import { loadContentSummary, loadSales } from "@/lib/content/overview";
 import { ContentOnlyDashboard, NewProductButton, SalesDashboard } from "../_components/Overview";
@@ -5,6 +6,8 @@ import { PageHeader } from "../_components/PageHeader";
 
 // The admin's first page: how the store is selling, plus quick links to the website content.
 export default async function DashboardPage() {
+  // Each page checks again: the shared layout alone is not a security boundary.
+  await requireAdmin();
   const [sales, content] = await Promise.all([loadSales(), loadContentSummary()]);
   return (
     <>

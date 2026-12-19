@@ -2,8 +2,9 @@
 //
 // Third-party YouTube travel films shown on /brand/story ("Travel inspiration"). These are
 // NOT Nomadica's own content; each one is credited to its channel on the page.
-// Videos added in Shopify (Content -> Metaobjects -> "travel_video") replace this list as
-// soon as at least one is active; this list is only the fallback.
+// Videos added in the dashboard (/admin > Travel videos, stored in Supabase's travel_videos
+// table; the demo dashboard's memory on a computer without Supabase keys) replace this list
+// as soon as at least one is active; this list is only the fallback.
 import { NextRequest, NextResponse } from 'next/server';
 import { getTravelVideos } from '@/lib/content/read';
 

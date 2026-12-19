@@ -334,10 +334,10 @@ function RecentOrders({ orders }: { orders: SalesOverview["recent"] }) {
 
 function WebsiteCard({ content }: { content: ContentSummary | null }) {
   const links = [
-    { href: "/admin/home-page", label: "Edit home page", icon: PanelsTopLeft, note: content ? `${content.sections} sections${content.hiddenSections ? ` · ${content.hiddenSections} hidden` : ""}` : "Sections and banners" },
+    { href: "/admin/home-page", label: "Edit the Home page", icon: PanelsTopLeft, note: content ? `${content.sections} sections${content.hiddenSections ? ` · ${content.hiddenSections} hidden` : ""}` : "Sections and banners" },
     { href: "/admin/products/new", label: "Add a product", icon: Package, note: "Saved straight into Shopify" },
     { href: "/admin/articles/new", label: "Write an article", icon: Newspaper, note: "For the Journal page" },
-    { href: "/admin/videos", label: "Travel videos", icon: Clapperboard, note: content ? `${content.videos} video${content.videos === 1 ? "" : "s"}` : "Watch Travel Shorts page" },
+    { href: "/admin/videos", label: "Inspiration videos", icon: Clapperboard, note: content ? `${content.videos} video${content.videos === 1 ? "" : "s"}` : "The Inspiration page" },
   ];
   return (
     <Paper sx={{ p: 2.5, height: "100%" }}>

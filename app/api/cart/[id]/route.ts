@@ -1,12 +1,25 @@
 // app/api/cart/[id]/route.ts
+import { getSiteInfo } from '@/lib/settings/server';
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_PRODUCTS } from '@/utils/mockData';
+import { sampleFlatProducts } from '@/lib/content/demo-catalog';
 import { cookies } from 'next/headers';
 import { NextResponse, NextRequest } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 import { cartPricing, loadServerCart, serverCartFromShopify, ServerCart } from '@/lib/checkout/serverCart';
+
+/** A line as stored in the sample-cart cookie (and as sent in PUT bodies). */
+interface MockCartItem {
+  id?: string;
+  merchandiseId?: string;
+  variantId?: string;
+  quantity: number;
+  title?: string;
+  price?: number;
+  productTitle?: string;
+  image?: string;
+}
 
 /** The server's price summary for the cart pages, or null for an empty cart. */
 function pricingOf(build: () => ServerCart) {
@@ -34,7 +47,8 @@ export async function GET(
       const client = new ShopifyStorefrontClient(env.shopUrl, storefrontToken);
       const data = await client.request(STOREFRONT_QUERIES.GET_CART, { id });
       if (data?.cart) {
-        return NextResponse.json({ ...data, pricing: pricingOf(() => serverCartFromShopify(data.cart)) });
+        const { policy } = await getSiteInfo();
+        return NextResponse.json({ ...data, pricing: pricingOf(() => serverCartFromShopify(data.cart, policy)) });
       } else {
         console.warn(`[CART API] Live Shopify cart ${id} returned null. Falling back to local...`);
       }
@@ -53,7 +67,7 @@ export async function GET(
   // Fallback to local/mock cart
   const cookieStore = await cookies();
   const cartData = cookieStore.get(`shopify_cart_${id}`)?.value;
-  let items = [];
+  let items: MockCartItem[] = [];
   if (cartData) {
     try {
       items = JSON.parse(cartData);
@@ -67,7 +81,7 @@ export async function GET(
 
   // Populate product details for mock cart lines
   let subtotal = 0;
-  const edges = items.map((item: any, idx: number) => {
+  const edges = items.map((item: MockCartItem, idx: number) => {
     let price = item.price;
     let productTitle = item.productTitle || item.title || 'Product';
     let productImage = item.image || '';
@@ -77,7 +91,8 @@ export async function GET(
       const rawId = item.merchandiseId || item.variantId || '1';
       const prodId = rawId.includes('/') ? rawId.split('/').pop() : rawId;
       const cleanId = prodId ? prodId.replace(/[^0-9]/g, '') : '1';
-      const product = MOCK_PRODUCTS.find(p => p.id === cleanId) || MOCK_PRODUCTS[0];
+      const samples = sampleFlatProducts();
+      const product = samples.find(p => p.id === cleanId) || samples[0];
       price = price || product.price;
       productTitle = productTitle === 'Product' ? product.name : productTitle;
       productImage = productImage || product.image;
@@ -189,7 +204,7 @@ export async function PUT(
           }
         } else {
           // Add behavior
-          const validLines = lines.map((line: any) => ({
+          const validLines = lines.map((line: MockCartItem) => ({
             merchandiseId: line.merchandiseId,
             quantity: line.quantity
           }));
@@ -212,7 +227,7 @@ export async function PUT(
     // Mock cart update
     const cookieStore = await cookies();
     const cartData = cookieStore.get(`shopify_cart_${id}`)?.value;
-    let items = [];
+    let items: MockCartItem[] = [];
     if (cartData) {
       try {
         items = JSON.parse(cartData);
@@ -240,8 +255,8 @@ export async function PUT(
       }
     } else {
       // Add behavior
-      lines.forEach((newLine: any) => {
-        const existingIdx = items.findIndex((item: any) =>
+      lines.forEach((newLine: MockCartItem) => {
+        const existingIdx = items.findIndex((item: MockCartItem) =>
           item.merchandiseId === newLine.merchandiseId
         );
 
@@ -273,7 +288,7 @@ export async function PUT(
       cart: {
         id,
         lines: {
-          edges: items.map((item: any, idx: number) => ({
+          edges: items.map((item: MockCartItem, idx: number) => ({
             node: {
               id: `line_${idx}`,
               quantity: item.quantity,

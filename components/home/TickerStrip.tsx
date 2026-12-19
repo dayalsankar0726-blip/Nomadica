@@ -1,27 +1,32 @@
+"use client";
 import { Shirt, Truck, Compass, type LucideIcon } from "lucide-react";
-import { POLICY } from "@/lib/site";
 import { formatINR } from "@/lib/pricing";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { DEFAULT_TICKER, fillTickerText, type SectionData } from "@/lib/content/sections";
 
 /**
- * Brand highlights strip. Rendered as real text rather than the old Strip.jpg artwork:
- * the image said "Free Delivery Across India", but shipping is only free above
- * POLICY.freeShippingThreshold, and its text was invisible to screen readers.
+ * Brand highlights strip, edited in the dashboard (Home page → Highlights strip). Rendered as
+ * real text rather than the old Strip.jpg artwork so screen readers can read it.
+ * "{freeShipping}" in an item shows the free-shipping amount saved in Website details.
  */
-const ITEMS: { icon: LucideIcon; text: string }[] = [
-  { icon: Shirt, text: "Premium Cotton Fabric" },
-  { icon: Truck, text: `Free Shipping on Orders over ${formatINR(POLICY.freeShippingThreshold)}` },
-  { icon: Compass, text: "Designed for Travellers" },
-];
+const ICONS: Record<SectionData<"ticker">["items"][number]["icon"], LucideIcon | null> = {
+  none: null,
+  shirt: Shirt,
+  truck: Truck,
+  compass: Compass,
+};
 
-function Group({ hidden }: { hidden?: boolean }) {
+type Item = { icon: LucideIcon | null; text: string };
+
+function Group({ items, hidden }: { items: Item[]; hidden?: boolean }) {
   return (
     <ul
       aria-hidden={hidden || undefined}
       style={{ display: "flex", alignItems: "center", listStyle: "none", margin: 0, padding: 0, flexShrink: 0 }}
     >
-      {ITEMS.map(({ icon: Icon, text }) => (
+      {items.map(({ icon: Icon, text }, i) => (
         <li
-          key={text}
+          key={i}
           style={{
             display: "flex",
             alignItems: "center",
@@ -34,7 +39,7 @@ function Group({ hidden }: { hidden?: boolean }) {
             color: "#1E1E1E",
           }}
         >
-          <Icon aria-hidden="true" size={26} color="#C2410C" strokeWidth={2} />
+          {Icon && <Icon aria-hidden="true" size={26} color="#C2410C" strokeWidth={2} />}
           {text}
         </li>
       ))}
@@ -42,7 +47,10 @@ function Group({ hidden }: { hidden?: boolean }) {
   );
 }
 
-export function TickerStrip() {
+export function TickerStrip({ items = DEFAULT_TICKER.items }: Partial<SectionData<"ticker">>) {
+  const { policy } = useSiteSettings();
+  const freeShipping = formatINR(policy.freeShippingThreshold);
+  const shown: Item[] = items.map((it) => ({ icon: ICONS[it.icon] ?? null, text: fillTickerText(it.text, freeShipping) }));
   return (
     <div
       className="ticker-strip"
@@ -62,10 +70,10 @@ export function TickerStrip() {
     >
       {/* Four copies so the loop never shows a gap; only the first is read aloud. */}
       <div className="ticker-track" style={{ display: "flex", width: "max-content" }}>
-        <Group />
-        <Group hidden />
-        <Group hidden />
-        <Group hidden />
+        <Group items={shown} />
+        <Group items={shown} hidden />
+        <Group items={shown} hidden />
+        <Group items={shown} hidden />
       </div>
 
       <style>{`

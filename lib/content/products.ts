@@ -76,10 +76,23 @@ export function isPrintOnDemand(p: { vendor: string; tags: string[] }): boolean 
   return /unitee/i.test(p.vendor) || p.tags.some((t) => /unitee/i.test(t));
 }
 
+/** What's wrong with a typed price, in words staff understand, or null when it's fine. */
+export function priceProblem(value: string): string | null {
+  const v = value.trim();
+  if (!v) return 'Add a price.';
+  if (v.startsWith('-')) return 'A price can’t be below zero.';
+  if (!/^\d+(\.\d{1,2})?$/.test(v)) return 'Prices are numbers like 799 or 799.50, without commas or ₹.';
+  if (v.split('.')[0].length > 7) return 'That price is too high: the most is ₹99,99,999.';
+  return null;
+}
+
 const money = z
   .string()
   .trim()
-  .regex(/^\d{1,7}(\.\d{1,2})?$/, 'Prices are numbers like 799 or 799.50.');
+  .superRefine((v, ctx) => {
+    const problem = priceProblem(v);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  });
 const optionalMoney = z.union([z.literal(''), money]);
 const plain = (max: number) => z.string().trim().max(max);
 

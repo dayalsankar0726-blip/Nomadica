@@ -1,47 +1,82 @@
 // lib/content/demo-products.ts
 //
-// Pretend Shopify products for local demo mode, kept in this dev server's memory. The demo
-// collections use the same products, so both pages tell one story. Nothing reaches Shopify.
+// Pretend Shopify products for local demo mode, kept in this dev server's memory. They start
+// as the website's sample products (utils/mockData.ts), and the local website reads them
+// back through lib/content/demo-catalog.ts, so an edit here shows on the site on the next
+// page load. Nothing reaches Shopify.
+import { MOCK_PRODUCTS, type MockProduct } from '@/utils/mockData';
 import type { AdminProductDetail, AdminProductSummary, ProductInput } from './products';
 import { demoCollectionIdsFor, setDemoCollectionsFor } from './demo-collections';
 
-export const DEMO_PRODUCT_TITLES = [
-  'Mountain Calling Tee', 'Wanderlust Map Tee', 'Safari Sunset Tee', 'Elephant Trail Tee', 'Beach Please Tee',
-  'Ocean Soul Tee', 'Paris Skyline Tee', 'Kyoto Lanterns Tee', 'Not All Who Wander Tee', 'Trek Mode On Tee',
-  'Himalaya Base Camp Tee', 'Desert Nomad Tee', 'Island Time Tee', 'Tiger Tracks Tee', 'Passport Stamps Tee',
-];
+/** The admin id of a sample product ("1" → gid://shopify/Product/1). Fixed, so Edit links survive restarts. */
+export const demoProductGid = (sampleId: string) => `gid://shopify/Product/${sampleId}`;
 
-const SIZES = ['S', 'M', 'L', 'XL'];
+/** The sample data has colours only as codes; the dashboard shows names people know. */
+const COLOUR_NAMES: Record<string, string> = { '#D4C5B0': 'Sand', '#4F6B5A': 'Olive', '#1E1E1E': 'Black', '#FFFFFF': 'White' };
+
+export const colourName = (hex: string) => COLOUR_NAMES[hex.toUpperCase()] ?? hex;
+/** Back to a code for the website's swatches; names typed in the dashboard pass through. */
+export const colourCode = (name: string) =>
+  Object.entries(COLOUR_NAMES).find(([, n]) => n.toLowerCase() === name.trim().toLowerCase())?.[0] ?? name.trim();
+
 let nextVariant = 50000;
 const variantGid = () => `gid://shopify/ProductVariant/${nextVariant++}`;
 
 type DemoProduct = AdminProductDetail;
 
-function seed(): DemoProduct[] {
-  return DEMO_PRODUCT_TITLES.map((title, i) => ({
-    id: `gid://shopify/Product/${9000 + i}`,
-    title,
-    handle: title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, ''),
-    description: 'Soft 180 GSM cotton, printed on demand in India.',
-    status: i === 14 ? 'DRAFT' : 'ACTIVE',
-    vendor: i % 3 === 0 ? 'Unitee' : 'Nomadica',
-    productType: 'T-Shirt',
-    tags: i % 5 === 4 ? ['beach'] : [],
-    images: [{ id: `gid://shopify/MediaImage/${7000 + i}`, url: DEMO_PHOTOS[i % DEMO_PHOTOS.length], alt: title }],
-    options: [{ name: 'Size', values: SIZES }],
-    variants: SIZES.map((s) => ({ id: variantGid(), options: [s], price: '799.00', compareAtPrice: i % 4 === 0 ? '999.00' : '', sku: `NMD-${100 + i}-${s}`, stock: 10, inventoryItemId: `gid://shopify/InventoryItem/${nextVariant}` })),
+function fromSample(m: MockProduct): DemoProduct {
+  const colours = [...new Set(m.colors.map((c) => c.toUpperCase()))].map(colourName);
+  const combos: string[][] = colours.length ? m.sizes.flatMap((s) => colours.map((c) => [s, c])) : m.sizes.map((s) => [s]);
+  return {
+    id: demoProductGid(m.id),
+    title: m.name,
+    handle: m.handle,
+    description: m.description,
+    status: 'ACTIVE',
+    vendor: 'Nomadica',
+    productType: m.productType ?? m.category,
+    tags: [m.category],
+    images: m.images.map((url, k) => ({ id: `gid://shopify/MediaImage/${m.id}0${k}`, url, alt: m.name })),
+    options: [{ name: 'Size', values: m.sizes }, ...(colours.length ? [{ name: 'Color', values: colours }] : [])],
+    variants: combos.map((options, k) => ({
+      id: `gid://shopify/ProductVariant/${m.id}00${k}`,
+      options,
+      price: m.price.toFixed(2),
+      compareAtPrice: m.originalPrice ? m.originalPrice.toFixed(2) : '',
+      sku: `NMD-${m.id}-${options.join('-').toUpperCase()}`,
+      stock: 10,
+      inventoryItemId: `gid://shopify/InventoryItem/${m.id}00${k}`,
+    })),
     collectionIds: [],
-    published: i !== 14,
-    updatedAt: new Date(Date.now() - (i + 1) * 36e5 * 7).toISOString(),
-    createdAt: new Date(Date.now() - (i + 2) * 864e5 * 4).toISOString(),
-  }));
+    published: true,
+    updatedAt: m.createdAt ?? new Date().toISOString(),
+    createdAt: m.createdAt ?? new Date().toISOString(),
+  };
 }
 
-// Site photos stand in for product shots in demo mode.
-const DEMO_PHOTOS = ['/About-us.jpg', '/beach-bg.jpg', '/paddy-img.jpg', '/features.jpg', '/sand-banner.jpg'];
+/** What the sample data knows that the dashboard has no field for (badge, rating…). */
+export interface DemoProductExtras {
+  category: string;
+  badge?: string;
+  materials: string;
+  rating: number;
+  reviews: number;
+}
 
-const g = globalThis as unknown as { __nomadicaDemoProductsV3?: DemoProduct[] };
-export const demoProductStore = () => (g.__nomadicaDemoProductsV3 ??= seed());
+export function demoProductExtras(id: string): DemoProductExtras | null {
+  const m = MOCK_PRODUCTS.find((p) => demoProductGid(p.id) === id);
+  return m ? { category: m.category, badge: m.badge, materials: m.materials, rating: m.rating, reviews: m.reviews } : null;
+}
+
+const seed = (): DemoProduct[] => MOCK_PRODUCTS.map(fromSample);
+
+const g = globalThis as unknown as { __nomadicaDemoProductsV4?: DemoProduct[] };
+export const demoProductStore = () => (g.__nomadicaDemoProductsV4 ??= seed());
+
+/** Back to the sample products (tests). */
+export function resetDemoProducts(): void {
+  g.__nomadicaDemoProductsV4 = seed();
+}
 
 export function demoProductSummary(p: DemoProduct): AdminProductSummary {
   const prices = p.variants.map((v) => Number(v.price));
@@ -56,11 +91,13 @@ export function demoProductSummary(p: DemoProduct): AdminProductSummary {
     imageUrl: p.images[0]?.url ?? null,
     totalInventory: p.variants.reduce((n, v) => n + v.stock, 0),
     variantsCount: p.variants.length,
-    minPrice: String(Math.min(...prices)),
-    maxPrice: String(Math.max(...prices)),
+    minPrice: String(prices.length ? Math.min(...prices) : 0),
+    maxPrice: String(prices.length ? Math.max(...prices) : 0),
     published: p.published,
   };
 }
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'product';
 
 export const demoProducts = {
   mode: 'demo' as const,
@@ -77,10 +114,12 @@ export const demoProducts = {
   async save(before: AdminProductDetail | null, input: ProductInput): Promise<{ id: string } | { error: string }> {
     const store = demoProductStore();
     const id = before?.id ?? `gid://shopify/Product/${9100 + store.length + Math.floor(Math.random() * 1000)}`;
+    let handle = before?.handle ?? slug(input.title);
+    if (!before && store.some((p) => p.handle === handle)) handle = `${handle}-${id.split('/').pop()}`;
     const product: DemoProduct = {
       id,
       title: input.title,
-      handle: before?.handle ?? input.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      handle,
       description: input.descriptionChanged || !before ? input.description : before.description,
       status: input.status,
       vendor: input.vendor,
@@ -104,10 +143,12 @@ export const demoProducts = {
     const p = demoProductStore().find((x) => x.id === id);
     if (!p) return { error: 'This product no longer exists.' };
     p.published = published;
+    p.updatedAt = new Date().toISOString();
     return { ok: true };
   },
   async remove(id: string): Promise<{ ok: true } | { error: string }> {
-    g.__nomadicaDemoProductsV3 = demoProductStore().filter((p) => p.id !== id);
+    g.__nomadicaDemoProductsV4 = demoProductStore().filter((p) => p.id !== id);
+    setDemoCollectionsFor(id, []);
     return { ok: true };
   },
 };

@@ -5,12 +5,24 @@
 import { cookies } from 'next/headers';
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
-import { MOCK_PRODUCTS } from '@/utils/mockData';
+import { sampleFlatProducts } from '@/lib/content/demo-catalog';
 
 import { POLICY } from '@/lib/site';
+import { getSiteInfo } from '@/lib/settings/server';
+import type { PolicyInfo } from '@/lib/settings/site-settings';
 
+/** Built-in defaults. The live values are the shop rules saved in the dashboard (getSiteInfo). */
 export const FREE_SHIPPING_THRESHOLD = POLICY.freeShippingThreshold; // INR, on the merchandise total after discounts
 export const SHIPPING_FEE = POLICY.shippingFee; // INR
+
+/** The shop rules that decide the shipping charge. */
+export type ShippingRules = Pick<PolicyInfo, 'freeShippingThreshold' | 'shippingFee'>;
+
+/** The saved shipping rules (dashboard → Website details), the same ones the bag page shows. */
+async function savedShippingRules(): Promise<ShippingRules> {
+  const { policy } = await getSiteInfo();
+  return { freeShippingThreshold: policy.freeShippingThreshold, shippingFee: policy.shippingFee };
+}
 
 /** Sample codes that work only in local development without Shopify (percent off). */
 export const DEV_SAMPLE_CODES: Record<string, number> = { WELCOME10: 10, EXPLORE20: 20 };
@@ -43,6 +55,8 @@ export interface ServerCart {
   /** Total in the smallest currency unit (paise for INR), as Razorpay expects. */
   totalMinor: number;
   isMock: boolean;
+  /** The free-shipping amount this cart was priced with. */
+  freeShippingThreshold?: number;
 }
 
 /** What the cart and checkout pages display. */
@@ -105,7 +119,8 @@ export function buildServerCart(
   lines: ServerCartLine[],
   currency: string,
   isMock: boolean,
-  discount: CartDiscount = { codes: [], amount: 0 }
+  discount: CartDiscount = { codes: [], amount: 0 },
+  rules: ShippingRules = POLICY
 ): ServerCart {
   if (lines.length === 0) throw new CartError('Your shopping bag is empty');
   for (const line of lines) {
@@ -118,7 +133,7 @@ export function buildServerCart(
   const discountMinor = Math.min(Math.max(toMinor(discount.amount), 0), subtotalMinor);
   const merchandiseMinor = subtotalMinor - discountMinor;
   // Free at or above the threshold, as the shipping policy says.
-  const shipping = merchandiseMinor >= toMinor(FREE_SHIPPING_THRESHOLD) ? 0 : SHIPPING_FEE;
+  const shipping = merchandiseMinor >= toMinor(rules.freeShippingThreshold) ? 0 : rules.shippingFee;
   const totalMinor = merchandiseMinor + toMinor(shipping);
   return {
     id,
@@ -131,6 +146,7 @@ export function buildServerCart(
     total: totalMinor / 100,
     totalMinor,
     isMock,
+    freeShippingThreshold: rules.freeShippingThreshold,
   };
 }
 
@@ -141,7 +157,7 @@ export function cartPricing(cart: ServerCart): CartPricing {
     discount: cart.discount,
     discountCodes: cart.discountCodes,
     shipping: cart.shipping,
-    freeShippingThreshold: FREE_SHIPPING_THRESHOLD,
+    freeShippingThreshold: cart.freeShippingThreshold ?? FREE_SHIPPING_THRESHOLD,
     total: cart.total,
   };
 }
@@ -151,7 +167,7 @@ export function cartPricing(cart: ServerCart): CartPricing {
  * The discount is the difference between the undiscounted lines and Shopify's own
  * cart total, so it covers discount codes and automatic discounts alike.
  */
-export function serverCartFromShopify(cart: ShopifyCart): ServerCart {
+export function serverCartFromShopify(cart: ShopifyCart, rules: ShippingRules = POLICY): ServerCart {
   let currency = 'INR';
   const lines: ServerCartLine[] = (cart.lines?.edges || []).map((edge) => {
     const node = edge.node;
@@ -174,7 +190,7 @@ export function serverCartFromShopify(cart: ShopifyCart): ServerCart {
     .filter((d) => d?.applicable && d.code)
     .map((d) => String(d.code));
 
-  return buildServerCart(cart.id, lines, currency, false, { codes, amount: discountMinor / 100 });
+  return buildServerCart(cart.id, lines, currency, false, { codes, amount: discountMinor / 100 }, rules);
 }
 
 function storefront() {
@@ -206,7 +222,7 @@ export async function loadServerCart(cartId: unknown): Promise<ServerCart> {
 
   const data = await storefront().request(STOREFRONT_QUERIES.GET_CART, { id });
   if (!data?.cart) throw new CartError('Cart not found');
-  return serverCartFromShopify(data.cart);
+  return serverCartFromShopify(data.cart, await savedShippingRules());
 }
 
 /**
@@ -258,10 +274,11 @@ async function loadMockCart(cartId: string): Promise<ServerCart> {
   } catch {
     throw new CartError('Invalid cart');
   }
+  const samples = sampleFlatProducts();
   const lines: ServerCartLine[] = items.map((item) => {
     const rawId = String(item.merchandiseId || item.variantId || '1');
     const numericId = (rawId.split('/').pop() || '1').replace(/[^0-9]/g, '');
-    const product = MOCK_PRODUCTS.find((p) => p.id === numericId);
+    const product = samples.find((p) => p.id === numericId);
     return {
       variantId: rawId,
       title: item.productTitle || product?.name || 'Product',
@@ -275,5 +292,5 @@ async function loadMockCart(cartId: string): Promise<ServerCart> {
   const percent = code ? DEV_SAMPLE_CODES[code] : undefined;
   const subtotal = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
   const discount = percent ? { codes: [code!], amount: Math.round((subtotal * percent) / 100) } : undefined;
-  return buildServerCart(cartId, lines, 'INR', true, discount);
+  return buildServerCart(cartId, lines, 'INR', true, discount, await savedShippingRules());
 }

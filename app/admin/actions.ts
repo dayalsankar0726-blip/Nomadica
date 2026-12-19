@@ -11,7 +11,7 @@ import { HOME_TAG, VIDEOS_TAG } from '@/lib/content/read';
 import { DEFAULT_HOME_SECTIONS, NEW_SECTION_DATA, SECTION_TYPES, parseSectionData, type SectionType } from '@/lib/content/sections';
 import { youTubeId } from '@/lib/content/links';
 import { createServiceClient, createUserClient } from '@/lib/content/supabase-server';
-import { DEMO_COOKIE, DEMO_LOGIN, demoAllowed, isDemo } from '@/lib/content/demo';
+import { DEMO_COOKIE, DEMO_LOGIN, DEMO_PREVIEW_COOKIE, demoAllowed, isDemo } from '@/lib/content/demo';
 import * as demo from '@/lib/content/demo-actions';
 import { COLLECTION_INPUT, isCollectionGid, type AdminProduct } from '@/lib/content/collections';
 import { collectionsBackend } from '@/lib/content/collections-backend';
@@ -117,6 +117,9 @@ export async function setSectionActive(id: string, isActive: boolean): Promise<A
 
 export async function deleteSection(id: string): Promise<ActionResult> {
   if (!isUuid(id)) return fail('Unknown section');
+  // Deleting is for owners, the same as products, collections and articles.
+  const owner = await adminForAction('owner');
+  if ('error' in owner) return fail(owner.error);
   if (await isDemo()) return demo.demoDeleteSection(id);
   const w = await writer();
   if ('error' in w) return fail(w.error);
@@ -170,6 +173,9 @@ export async function saveVideo(input: { id?: string; youtubeUrl: string; title:
 
 export async function deleteVideo(id: string): Promise<ActionResult> {
   if (!isUuid(id)) return fail('Unknown video');
+  // Deleting is for owners, the same as products, collections and articles.
+  const owner = await adminForAction('owner');
+  if ('error' in owner) return fail(owner.error);
   if (await isDemo()) return demo.demoDeleteVideo(id);
   const w = await writer();
   if ('error' in w) return fail(w.error);
@@ -235,7 +241,9 @@ export async function removeAdmin(userId: string): Promise<ActionResult> {
 
 export async function signOut(): Promise<void> {
   if (await isDemo()) {
-    (await cookies()).delete(DEMO_COOKIE);
+    const jar = await cookies();
+    jar.delete(DEMO_COOKIE);
+    jar.delete(DEMO_PREVIEW_COOKIE);
     redirect('/admin/login');
   }
   const supabase = await createUserClient();
@@ -252,7 +260,10 @@ export async function demoSignIn(email: string, password: string): Promise<Actio
   if (String(email).trim().toLowerCase() !== DEMO_LOGIN.email || password !== DEMO_LOGIN.password) {
     return fail('Email or password is wrong.');
   }
-  (await cookies()).set(DEMO_COOKIE, '1', { httpOnly: true, sameSite: 'lax', path: '/admin', maxAge: 60 * 60 * 8 });
+  const jar = await cookies();
+  jar.set(DEMO_COOKIE, '1', { httpOnly: true, sameSite: 'lax', path: '/admin', maxAge: 60 * 60 * 8 });
+  // Lets the local website preview the demo's home page (lib/content/read.ts).
+  jar.set(DEMO_PREVIEW_COOKIE, '1', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 8 });
   return { ok: true };
 }
 

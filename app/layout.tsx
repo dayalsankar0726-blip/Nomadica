@@ -11,6 +11,10 @@ import { getWebsiteSchema } from "@/lib/schema/website";
 import JsonLd from "@/components/seo/JsonLd";
 import GoogleAnalytics from "@/components/seo/GoogleAnalytics";
 import localFont from "next/font/local";
+import { getSiteSettings } from "@/lib/settings/server";
+import { SiteSettingsProvider } from "@/lib/settings/SiteSettingsProvider";
+import { siteInfo } from "@/lib/settings/site-settings";
+import { getSiteMenus } from "@/lib/shopify/menus";
 
 // Fonts are bundled with the app (app/fonts, SIL Open Font License) so builds
 // never depend on downloading from Google Fonts.
@@ -36,12 +40,13 @@ export const metadata: Metadata = {
   ...(googleVerification ? { verification: { google: googleVerification } } : {}),
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const organizationSchema = getOrganizationSchema();
+  const [settings, menus] = await Promise.all([getSiteSettings(), getSiteMenus()]);
+  const organizationSchema = getOrganizationSchema(siteInfo(settings));
   const websiteSchema = getWebsiteSchema();
 
   return (
@@ -53,18 +58,20 @@ export default function RootLayout({
         <GoogleAnalytics />
         <JsonLd schema={organizationSchema} />
         <JsonLd schema={websiteSchema} />
+        <SiteSettingsProvider settings={settings}>
         <ClientLayout>
           <SiteChrome>
             <DemoBanner />
-            <Navbar />
+            <Navbar menu={menus.header} />
           </SiteChrome>
           <main id="main" tabIndex={-1}>
             {children}
           </main>
           <SiteChrome>
-            <Footer />
+            <Footer menu={menus.footer} />
           </SiteChrome>
         </ClientLayout>
+        </SiteSettingsProvider>
       </body>
     </html>
   );

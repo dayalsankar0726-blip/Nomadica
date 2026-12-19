@@ -175,6 +175,16 @@ export const STOREFRONT_QUERIES = {
   //
   // List queries accept an optional sort and cursor so listings can load more pages
   // ("Load more") and sort on the server. Unset variables fall back to Shopify's defaults.
+  /** Hand-picked products (home page sections), in any order; null for ids that no longer exist. */
+  GET_PRODUCTS_BY_IDS: `
+    query GetProductsByIds($ids: [ID!]!) {
+      nodes(ids: $ids) {
+        ... on Product {
+          ${PRODUCT_CARD_FIELDS}
+        }
+      }
+    }
+  `,
   GET_PRODUCTS: `
     query GetProducts($first: Int!, $after: String, $sortKey: ProductSortKeys, $reverse: Boolean, $query: String) {
       products(first: $first, after: $after, sortKey: $sortKey, reverse: $reverse, query: $query) {

@@ -2,28 +2,25 @@ import Link from "next/link";
 import Image from "next/image";
 import { getShopifyImageUrl } from "@/lib/images/shopifyImage";
 import { SectionError } from "@/components/home/SectionError";
+import { DEFAULT_COLLECTION_ORDER, sortByCollectionOrder } from "@/lib/settings/site-settings";
+
+/** A Shopify collection as the /api/collections route returns it. */
+type CollectionCard = { id?: string; handle: string; title?: string; description?: string; image?: { url?: string } | null };
 
 interface CollectionsSectionProps {
-  collections: any[];
+  collections: CollectionCard[];
   /** Heading; empty = "Discover by Collections". */
   title?: string;
   /** Background image; empty = the world map. */
   backgroundImage?: string;
-  /** Collection handles to show, in order; empty = all in the usual order. */
+  /** Collection handles to show, in order; empty = all, in the saved collection order. */
   handles?: string[];
+  /** The collection order saved in the dashboard (Website details). */
+  order?: string[];
   loading: boolean;
   error?: boolean;
   onRetry?: () => void;
 }
-
-/** Display order for the main collections; any others follow in Shopify's order. */
-export const COLLECTION_ORDER = [
-  "destination-collection",
-  "wildlife-and-safari",
-  "adventure-and-trekking-collections",
-  "travel-quotes",
-  "beach-vibes",
-];
 
 /**
  * Fallback copy, used only when the collection has no title/description in Shopify.
@@ -52,14 +49,6 @@ const FALLBACK_META: Record<string, { title: string; description: string }> = {
   },
 };
 
-export function sortCollections<T extends { handle?: string }>(collections: T[]): T[] {
-  return [...collections].sort((a, b) => {
-    const ia = COLLECTION_ORDER.indexOf(a.handle ?? "");
-    const ib = COLLECTION_ORDER.indexOf(b.handle ?? "");
-    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
-  });
-}
-
 /** Plain-text description from Shopify, trimmed to a short line. */
 function shortDescription(raw?: string): string {
   const text = (raw ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -67,15 +56,15 @@ function shortDescription(raw?: string): string {
   return text.slice(0, 87).replace(/\s+\S*$/, "") + "…";
 }
 
-/** The collections to show: the chosen handles in their order, or all in the usual order. */
-export function pickCollections<T extends { handle?: string }>(collections: T[], handles?: string[]): T[] {
-  if (!handles?.length) return sortCollections(collections);
+/** The collections to show: the chosen handles in their order, or all in the saved order. */
+export function pickCollections<T extends { handle?: string }>(collections: T[], handles?: string[], order: string[] = DEFAULT_COLLECTION_ORDER): T[] {
+  if (!handles?.length) return sortByCollectionOrder(collections, order);
   const byHandle = new Map(collections.map((c) => [c.handle, c]));
   return handles.map((h) => byHandle.get(h)).filter((c): c is T => !!c);
 }
 
-export function CollectionsSection({ collections, loading, error, onRetry, title, backgroundImage, handles }: CollectionsSectionProps) {
-  const cards = pickCollections(collections, handles);
+export function CollectionsSection({ collections, loading, error, onRetry, title, backgroundImage, handles, order }: CollectionsSectionProps) {
+  const cards = pickCollections(collections, handles, order);
   const bg = backgroundImage?.trim() || "/Map.jpg";
   const isLoading = loading && collections.length === 0;
   const isError = !loading && collections.length === 0 && !!error;
@@ -109,7 +98,7 @@ export function CollectionsSection({ collections, loading, error, onRetry, title
               ? [1, 2, 3, 4, 5].map((i) => (
                   <div key={i} aria-hidden="true" className="skeleton" style={{ aspectRatio: "1/1", borderRadius: "8px" }} />
                 ))
-              : cards.map((col: any) => {
+              : cards.map((col) => {
                   const fallback = FALLBACK_META[col.handle];
                   const title = col.title || fallback?.title || col.handle;
                   const description = shortDescription(col.description) || fallback?.description || "";

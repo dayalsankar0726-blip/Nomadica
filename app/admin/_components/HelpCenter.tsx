@@ -31,11 +31,11 @@ const GROUPS: { title: string; topics: Topic[] }[] = [
   {
     title: "Website",
     topics: [
-      { q: "How do I change the home page banner?", a: <>Go to <A href="/admin/home-page">Home page</A>, click <b>Edit</b> on <b>Hero slideshow</b>, upload a new image (2000 × 695 px works best) and press <b>Save</b>. The website updates straight away.</> },
-      { q: "How do I add or reorder home page sections?", a: <>On <A href="/admin/home-page">Home page</A>, drag a section by its handle to move it, use <b>Hide</b> to take it off for a while, or <b>+ Add section</b> for a new one.</> },
-      { q: "How do I write a Journal article?", a: <>Go to <A href="/admin/articles/new">Articles → New article</A>. Add a cover image, a title and the story, then press <b>Publish</b> (or <b>Save draft</b> to finish later). It appears on the website&apos;s Journal page. Use the switch in the list to hide or show an article.</> },
-      { q: "How do I add a travel video?", a: <>Go to <A href="/admin/videos">Travel videos</A>, paste a YouTube link, add a title and save.</> },
-      { q: "Which collections show on the home page?", a: <>Edit the <b>Collections</b> section on <A href="/admin/home-page">Home page</A> and choose them. Manage the collections themselves in <A href="/admin/collections">Collections</A>.</> },
+      { q: "How do I change the home page banner?", a: <>Go to <A href="/admin/home-page">Website pages → Home</A>, click <b>Edit</b> on <b>Hero slideshow</b>, upload a new image (2000 × 695 px works best) and press <b>Save</b>. The website updates straight away.</> },
+      { q: "How do I add or reorder home page sections?", a: <>On <A href="/admin/home-page">Website pages → Home</A>, drag a section by its handle to move it, use <b>Hide</b> to take it off for a while, or <b>+ Add section</b> for a new one.</> },
+      { q: "How do I write a Journal article?", a: <>Go to <A href="/admin/articles/new">Journal → New article</A>. Add a cover image, a title and the story, then press <b>Publish</b> (or <b>Save draft</b> to finish later). It appears on the website&apos;s Journal page. Use the switch in the list to hide or show an article.</> },
+      { q: "How do I add a travel video?", a: <>Go to <A href="/admin/videos">Inspiration</A>, paste a YouTube link, add a title and save.</> },
+      { q: "Which collections show on the home page?", a: <>Edit the <b>Collections</b> section on <A href="/admin/home-page">Website pages → Home</A> and choose them. Manage the collections themselves in <A href="/admin/collections">Collections</A>.</> },
     ],
   },
   {

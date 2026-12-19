@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => {} }) }));
 vi.mock("@/lib/devMocks", () => ({ devSamplesEnabled: () => false }));
+// Website details: the built-in defaults (no Shopify read in these tests).
+vi.mock("@/lib/settings/server", async () => {
+  const s = await import("@/lib/settings/site-settings");
+  const settings = s.DEFAULT_SITE_SETTINGS;
+  return { getSiteInfo: async () => ({ site: s.siteInfo(settings), policy: s.policyInfo(settings), settings }) };
+});
 
 // The customer's own orders, as their Storefront token sees them.
 const ownOrders = vi.fn(async (_token: string) => [{ node: { id: "gid://shopify/Order/1?key=abc" } }]);

@@ -2,7 +2,7 @@
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_COLLECTIONS, formatCollectionGraphQL } from '@/utils/mockData';
+import { sampleCollectionByHandle } from '@/lib/content/demo-catalog';
 import { NextResponse, NextRequest } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 
@@ -32,13 +32,11 @@ export async function GET(
     return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
   }
 
-  // Fallback to mock collection products
-  const collection = MOCK_COLLECTIONS.find(c => c.handle === handle);
+  // Sample collection products (in local development: the demo dashboard's shop)
+  const collection = sampleCollectionByHandle(handle);
   if (!collection) {
     return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
   }
 
-  return NextResponse.json({
-    collectionByHandle: formatCollectionGraphQL(collection)
-  });
+  return NextResponse.json({ collectionByHandle: collection });
 }

@@ -18,6 +18,62 @@ const optionalImage = z
   .refine((v) => v === '' || isImageUrl(v), 'Upload an image')
   .optional();
 const youtube = z.string().trim().max(300).refine((v) => youTubeId(v) !== null, 'Paste a YouTube link');
+const optionalHref = z.string().trim().max(500).refine((v) => v === '' || isSafeHref(v), 'Use a link that starts with / or https://');
+
+/** Icons the highlights strip can show next to each item. */
+/** Ready-made layouts for a product section. */
+export const PRODUCT_LAYOUTS = ['scroll', 'grid', 'bento', 'spotlight'] as const;
+export type ProductLayout = (typeof PRODUCT_LAYOUTS)[number];
+export const MAX_PICKED = 24;
+/** Products an automatic row shows when no number was chosen. */
+export const DEFAULT_ROW_LIMIT = 8;
+/** How many products an automatic row shows: the chosen number, else 8 (collections: 5, as before). */
+export function rowLimit(d: { source: string; limit?: number }): number {
+  return d.limit ?? (d.source === 'collection' ? 5 : DEFAULT_ROW_LIMIT);
+}
+
+export const TICKER_ICONS = ['none', 'shirt', 'truck', 'compass'] as const;
+/** In ticker text, replaced by the saved free-shipping amount (e.g. ₹2,000). */
+export const FREE_SHIPPING_TOKEN = '{freeShipping}';
+
+// What the fixed blocks showed before they became editable. Old rows saved as `{}` read
+// these, so the site looks the same until someone edits the block.
+export const DEFAULT_TICKER = {
+  items: [
+    { icon: 'shirt', text: 'Premium Cotton Fabric' },
+    { icon: 'truck', text: `Free Shipping on Orders over ${FREE_SHIPPING_TOKEN}` },
+    { icon: 'compass', text: 'Designed for Travellers' },
+  ],
+} satisfies { items: { icon: (typeof TICKER_ICONS)[number]; text: string }[] };
+
+export const DEFAULT_ABOUT = {
+  heading: 'About Nomadica',
+  paragraphs: [
+    'Born from a passion for travel and timeless design, Nomadica celebrates the spirit of exploration through premium apparel. Each piece is thoughtfully crafted to reflect the beauty of destinations, wildlife, and adventures that inspire us to wander.',
+    'We believe in quality over quantity, sustainability over fast fashion, and designs that tell stories.',
+  ],
+  linkText: 'sustainability over fast fashion',
+  linkHref: '/brand/sustainability',
+  features: [
+    { title: 'Premium Quality', text: 'Soft, durable fabrics that feel as good as they look' },
+    { title: 'Unique Designs', text: 'Original artwork celebrating travel and adventure' },
+  ],
+  image: '/About-us.jpg',
+  imageAlt: '',
+  buttonText: 'Learn more about us',
+  buttonHref: '/brand/about',
+};
+
+export const DEFAULT_JOURNEY_BANNER = {
+  heading: 'Start Your Journey',
+  text: 'Travel-inspired apparel for every journey',
+  image: '/paddy-img.jpg',
+  imageAlt: '',
+  buttonText: 'Shop the collection',
+  buttonHref: '/shop',
+};
+
+const copy = <T,>(v: T) => () => structuredClone(v);
 
 export const SECTION_SCHEMAS = {
   hero_slider: z.object({
@@ -49,16 +105,25 @@ export const SECTION_SCHEMAS = {
       .min(2, 'Add at least two tiles')
       .max(4),
   }),
-  product_row: z.object({
-    /** Empty for a collection row = use the collection's own title from Shopify. */
-    title: text(80),
-    source: z.enum(['new', 'best', 'collection']),
-    /** Shopify collection handle. Empty with `collectionSlot` = the nth collection in the home order. */
-    collectionHandle: text(120).optional(),
-    collectionSlot: z.number().int().min(0).max(20).optional(),
-    background: z.enum(['sand', 'white', 'image']),
-    backgroundImage: optionalImage,
-  }),
+  product_row: z
+    .object({
+      /** Empty for a collection row = use the collection's own title from Shopify. */
+      title: text(80),
+      /** new / best / collection fill themselves; picked = the products chosen in productIds. */
+      source: z.enum(['new', 'best', 'collection', 'picked']),
+      /** Shopify collection handle. Empty with `collectionSlot` = the nth collection in the home order. */
+      collectionHandle: text(120).optional(),
+      collectionSlot: z.number().int().min(0).max(20).optional(),
+      /** Hand-picked Shopify product ids, in the order shown. */
+      productIds: z.array(z.string().trim().regex(/^gid:\/\/shopify\/Product\/\d{1,20}$/, 'Pick products from the list')).max(MAX_PICKED, `Pick up to ${MAX_PICKED} products`).optional(),
+      /** How the products are laid out; missing (older rows) = scroll. */
+      layout: z.enum(PRODUCT_LAYOUTS).optional(),
+      /** How many products an automatic row shows; missing = 8. */
+      limit: z.number().int().min(2).max(MAX_PICKED).optional(),
+      background: z.enum(['sand', 'white', 'image']),
+      backgroundImage: optionalImage,
+    })
+    .refine((d) => d.source !== 'picked' || (d.productIds?.length ?? 0) > 0, { message: 'Pick at least one product', path: ['productIds'] }),
   collections_grid: z.object({
     /** Heading above the cards; empty = "Discover by Collections". */
     title: text(120).optional(),
@@ -78,11 +143,43 @@ export const SECTION_SCHEMAS = {
     title: required(80, 'Title'),
     videos: z.array(z.object({ url: youtube, title: text(120) })).min(1, 'Add at least one video').max(8),
   }),
-  ticker: z.object({}),
+  ticker: z.object({
+    items: z
+      .array(
+        z.object({
+          icon: z.enum(TICKER_ICONS).default('none'),
+          text: z.string().trim().min(1, 'Every highlight needs text').max(60, 'Keep each highlight under 60 characters'),
+        }),
+      )
+      .min(2, 'Add at least two highlights')
+      .max(8, 'Use at most 8 highlights')
+      .default(copy(DEFAULT_TICKER.items)),
+  }),
   testimonials: z.object({}),
   journal: z.object({}),
-  about: z.object({}),
-  journey_banner: z.object({}),
+  about: z.object({
+    heading: required(80, 'Heading').default(DEFAULT_ABOUT.heading),
+    paragraphs: z.array(text(800)).min(1, 'Add some text').max(4, 'Use at most 4 paragraphs').default(copy(DEFAULT_ABOUT.paragraphs)),
+    /** Words inside the text that become a link (first match only); empty = no link. */
+    linkText: text(80).default(DEFAULT_ABOUT.linkText),
+    linkHref: optionalHref.default(DEFAULT_ABOUT.linkHref),
+    features: z
+      .array(z.object({ title: required(60, 'Point title'), text: text(160) }))
+      .max(4, 'Use at most 4 key points')
+      .default(copy(DEFAULT_ABOUT.features)),
+    image: image.default(DEFAULT_ABOUT.image),
+    imageAlt: text(200).default(DEFAULT_ABOUT.imageAlt),
+    buttonText: text(40).default(DEFAULT_ABOUT.buttonText),
+    buttonHref: optionalHref.default(DEFAULT_ABOUT.buttonHref),
+  }),
+  journey_banner: z.object({
+    heading: required(80, 'Heading').default(DEFAULT_JOURNEY_BANNER.heading),
+    text: text(200).default(DEFAULT_JOURNEY_BANNER.text),
+    image: image.default(DEFAULT_JOURNEY_BANNER.image),
+    imageAlt: text(200).default(DEFAULT_JOURNEY_BANNER.imageAlt),
+    buttonText: text(40).default(DEFAULT_JOURNEY_BANNER.buttonText),
+    buttonHref: optionalHref.default(DEFAULT_JOURNEY_BANNER.buttonHref),
+  }),
 } as const;
 
 export type SectionType = keyof typeof SECTION_SCHEMAS;
@@ -103,15 +200,15 @@ export const SECTION_INFO: Record<SectionType, { label: string; help: string; ed
   hero_slider: { label: 'Hero slideshow', help: 'Large slides at the top of the page.', editable: true },
   image_banner: { label: 'Image banner', help: 'One wide image with a link.', editable: true },
   image_grid: { label: 'Image grid', help: '2 to 4 images side by side, each with a link.', editable: true },
-  product_row: { label: 'Product row', help: 'New arrivals, best sellers or a collection.', editable: true },
+  product_row: { label: 'Products', help: 'Products you pick, or new arrivals, best sellers or a collection, in one of 4 layouts.', editable: true },
   collections_grid: { label: 'Collections', help: 'The "Discover by Collections" cards: heading, background and which collections show.', editable: true },
   text_block: { label: 'Text', help: 'A heading, a paragraph and an optional button.', editable: true },
   video_row: { label: 'Videos', help: 'A row of YouTube videos.', editable: true },
-  ticker: { label: 'Highlights strip', help: 'The scrolling strip of brand highlights.', editable: false },
+  ticker: { label: 'Highlights strip', help: 'The scrolling strip of short brand highlights.', editable: true },
   testimonials: { label: 'Reviews', help: 'Customer reviews (shown once real reviews are connected).', editable: false },
   journal: { label: 'Latest articles', help: 'The three newest blog posts.', editable: false },
-  about: { label: 'About Nomadica', help: 'The brand story block.', editable: false },
-  journey_banner: { label: 'Journey banner', help: 'The closing banner.', editable: false },
+  about: { label: 'About Nomadica', help: 'The brand story block: picture, text, key points and a button.', editable: true },
+  journey_banner: { label: 'Journey banner', help: 'The closing banner: picture, heading, line of text and a button.', editable: true },
 };
 
 /** Empty data for a new section of each type, used by "Add section". */
@@ -125,15 +222,15 @@ export const NEW_SECTION_DATA: { [T in SectionType]: SectionData<T> } = {
       { image: '', alt: '', caption: '', href: '/shop' },
     ],
   },
-  product_row: { title: '', source: 'collection', collectionHandle: '', background: 'white', backgroundImage: '' },
+  product_row: { title: '', source: 'picked', collectionHandle: '', productIds: [], layout: 'grid', background: 'white', backgroundImage: '' },
   collections_grid: { title: '', backgroundImage: '', handles: [] },
   text_block: { heading: '', body: '', buttonText: '', buttonHref: '', align: 'center' },
   video_row: { title: '', videos: [{ url: '', title: '' }] },
-  ticker: {},
+  ticker: structuredClone(DEFAULT_TICKER),
   testimonials: {},
   journal: {},
-  about: {},
-  journey_banner: {},
+  about: structuredClone(DEFAULT_ABOUT),
+  journey_banner: structuredClone(DEFAULT_JOURNEY_BANNER),
 };
 
 /** Validates `data` for `type`. Returns the cleaned data or the first error message. */
@@ -146,7 +243,15 @@ export function parseSectionData(type: string, data: unknown):
   return { ok: true, type: type as SectionType, data: result.data };
 }
 
-/** Rows from the database that don't match their schema are skipped, never shown half-broken. */
+/** Fills in {freeShipping} in highlight text with the given, already formatted, amount. */
+export function fillTickerText(text: string, freeShipping: string): string {
+  return text.split(FREE_SHIPPING_TOKEN).join(freeShipping);
+}
+
+/**
+ * Rows from the database that don't match their schema are skipped, never shown half-broken.
+ * Fields added later have defaults, so older rows (e.g. a ticker saved as `{}`) still parse.
+ */
 export function toSection(row: { id: string; type: string; position: number; is_active: boolean; data: unknown }): Section | null {
   const parsed = parseSectionData(row.type, row.data);
   if (!parsed.ok) return null;
@@ -172,7 +277,7 @@ export const DEFAULT_HOME_SECTIONS: Section[] = [
   s('new', 'product_row', { title: 'New Arrivals', source: 'new', background: 'sand' }),
   s('best', 'product_row', { title: 'Bestsellers', source: 'best', background: 'white' }),
   s('banner-1', 'image_banner', { image: '/youtube shorts banner 1.jpg', mobileImage: '', alt: '', label: 'Explore the world: every journey tells a story. Read the Nomadica story', href: '/brand/story', aspect: 'wide' }),
-  s('ticker', 'ticker', {}),
+  s('ticker', 'ticker', structuredClone(DEFAULT_TICKER)),
   s('collection-1', 'product_row', { title: '', source: 'collection', collectionSlot: 0, background: 'white' }),
   s('collection-2', 'product_row', { title: '', source: 'collection', collectionSlot: 1, background: 'sand' }),
   s('testimonials', 'testimonials', {}),
@@ -181,6 +286,6 @@ export const DEFAULT_HOME_SECTIONS: Section[] = [
   s('banner-2', 'image_banner', { image: '/Home-Banner2.jpg', mobileImage: '', alt: '', label: 'Shop all Nomadica travel apparel', href: '/shop', aspect: 'strip' }),
   s('collection-5', 'product_row', { title: '', source: 'collection', collectionSlot: 4, background: 'white' }),
   s('journal', 'journal', {}),
-  s('about', 'about', {}),
-  s('journey', 'journey_banner', {}),
+  s('about', 'about', structuredClone(DEFAULT_ABOUT)),
+  s('journey', 'journey_banner', structuredClone(DEFAULT_JOURNEY_BANNER)),
 ].map((section, i) => ({ ...section, position: (i + 1) * 10 }));

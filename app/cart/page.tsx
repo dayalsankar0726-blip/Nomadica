@@ -9,7 +9,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import Image from "next/image";
 import { getShopifyImageUrl } from "@/lib/images/shopifyImage";
 import type { CartPricing } from "@/lib/checkout/serverCart";
-import { POLICY } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 
 const BODY = "'Montserrat', sans-serif";
 const HEADING = "'Playfair Display', serif";
@@ -86,6 +86,7 @@ async function readCart(): Promise<{ cart: CartData | null; pricing: CartPricing
 }
 
 export default function CartPage() {
+  const { policy } = useSiteSettings();
   const [cart, setCart] = useState<CartData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -277,7 +278,7 @@ export default function CartPage() {
   const appliedCodes: string[] = pricing?.discountCodes ?? [];
   const couponApplied = appliedCodes.length > 0;
   const shippingFee: number = pricing?.shipping ?? 0;
-  const freeShippingThreshold: number = pricing?.freeShippingThreshold ?? POLICY.freeShippingThreshold;
+  const freeShippingThreshold: number = pricing?.freeShippingThreshold ?? policy.freeShippingThreshold;
   const finalSavings = totalSavings + couponSavings;
   const totalAmount: number = pricing?.total ?? currentSubtotal;
   const merchandiseTotal = (pricing?.subtotal ?? currentSubtotal) - couponSavings;
@@ -760,8 +761,8 @@ export default function CartPage() {
                 <ul style={{ display: "grid", gap: "0.75rem", marginTop: "1.75rem", listStyle: "none", padding: 0 }}>
                   {[
                     { icon: Shield, label: "Secure payments by Razorpay, or cash on delivery" },
-                    { icon: RotateCcw, label: `Returns within ${POLICY.returnDays} days of delivery`, href: "/support/return-policy" },
-                    { icon: Truck, label: `Free shipping on orders over ${formatINR(POLICY.freeShippingThreshold)}`, href: "/support/shipping-policy" },
+                    { icon: RotateCcw, label: `Returns within ${policy.returnDays} days of delivery`, href: "/support/return-policy" },
+                    { icon: Truck, label: `Free shipping on orders over ${formatINR(policy.freeShippingThreshold)}`, href: "/support/shipping-policy" },
                   ].map((badge) => (
                     <li key={badge.label} style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
                       <badge.icon size={16} aria-hidden="true" style={{ color: "#15803D", flexShrink: 0 }} />
@@ -784,7 +785,7 @@ export default function CartPage() {
       {/* Mobile: total and checkout always in reach */}
       {!loadError && items.length > 0 && (
         <div
-          className="lg:hidden"
+          className="flex lg:hidden"
           style={{
             position: "fixed",
             left: 0,
@@ -795,7 +796,6 @@ export default function CartPage() {
             borderTop: "1px solid rgba(0,0,0,0.1)",
             boxShadow: "0 -4px 16px rgba(0,0,0,0.06)",
             padding: "0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom))",
-            display: "flex",
             alignItems: "center",
             gap: "1rem",
           }}

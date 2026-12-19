@@ -7,7 +7,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { CancelOrderDialog, type CancelDialogOrder } from "@/components/orders/CancelOrderDialog";
 import type { CustomerOrderDetail } from "@/lib/shopify/customerOrders";
 import { formatINR } from "@/lib/pricing";
-import { POLICY, SITE } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { AccountShell } from "../../_components/AccountShell";
 import { BusyButton } from "../../_components/BusyButton";
 import { OrderItemImage, StatusBadge } from "../../_components/OrderBits";
@@ -29,6 +29,7 @@ function SummaryRow({ label, value, strong }: { label: string; value: string; st
 }
 
 export default function OrderDetailClient({ number }: { number: string }) {
+  const { site, policy } = useSiteSettings();
   const { isAuthenticated, verified } = useRequireAuth();
   const [order, setOrder] = useState<CustomerOrderDetail | null>(null);
   const [sampleStatus, setSampleStatus] = useState<string | null>(null);
@@ -212,7 +213,7 @@ export default function OrderDetailClient({ number }: { number: string }) {
                 </BusyButton>
               )}
               {canRequestReturn(status.stage, status.partial) && (
-                <a href={returnMailto(order.orderNumber)} className="acct-btn-outline acct-btn-small">
+                <a href={returnMailto(order.orderNumber, site)} className="acct-btn-outline acct-btn-small">
                   Request a return
                 </a>
               )}
@@ -234,7 +235,7 @@ export default function OrderDetailClient({ number }: { number: string }) {
             )}
             {canRequestReturn(status.stage, status.partial) && (
               <p className="acct-hint" style={{ marginTop: "0.75rem" }}>
-                Returns are accepted within {POLICY.returnDays} days of delivery. Damaged or wrong items must be reported within {POLICY.damageReportHours} hours. We&apos;ll reply by email.
+                Returns are accepted within {policy.returnDays} days of delivery. Damaged or wrong items must be reported within {policy.damageReportHours} hours. We&apos;ll reply by email.
               </p>
             )}
           </section>
@@ -359,8 +360,8 @@ export default function OrderDetailClient({ number }: { number: string }) {
             </dl>
             <p className="acct-hint" style={{ marginTop: "1rem" }}>
               Questions about this order? Email{" "}
-              <a href={`mailto:${SITE.supportEmail}?subject=${encodeURIComponent(`Order ${order.orderNumber}`)}`} className="acct-link">
-                {SITE.supportEmail}
+              <a href={`mailto:${site.supportEmail}?subject=${encodeURIComponent(`Order ${order.orderNumber}`)}`} className="acct-link">
+                {site.supportEmail}
               </a>
               .
             </p>

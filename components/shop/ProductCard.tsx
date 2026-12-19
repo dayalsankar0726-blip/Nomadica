@@ -6,7 +6,7 @@ import { Heart, ShoppingCart } from "lucide-react";
 import { api } from "@/components/api/api";
 import Image from "next/image";
 import { getShopifyImageUrl } from "@/lib/images/shopifyImage";
-import { parseProduct } from "@/utils/productGroup";
+import { parseProduct, colourLabel } from "@/utils/productGroup";
 import { compareAtPrice, discountPercent, formatINR } from "@/lib/pricing";
 import { sizeOptions, variantForSize, type VariantLike } from "@/lib/products/sizes";
 import { useWishlist, savePendingWishlist } from "@/components/shop/useWishlist";
@@ -340,8 +340,8 @@ export default function ProductCard({
                     pick(v);
                   }}
                   aria-pressed={isSelected}
-                  aria-label={`${v.colorName}`}
-                  title={v.colorName}
+                  aria-label={colourLabel(v.colorName, v.colorHex)}
+                  title={colourLabel(v.colorName, v.colorHex)}
                   style={{ width: 32, height: 32, padding: 0, border: "none", background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "50%" }}
                 >
                   <span

@@ -103,7 +103,8 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
-const rowLink = { fontWeight: 600, color: "text.primary", textDecoration: "none", "&:hover": { textDecoration: "underline" } };
+// inline-block with a little padding: at least 24px tall, an easier tap on phones.
+const rowLink = { display: "inline-block", py: "3px", minHeight: 24, fontWeight: 600, color: "text.primary", textDecoration: "none", "&:hover": { textDecoration: "underline" } };
 
 // --- Orders list --------------------------------------------------------------------------
 

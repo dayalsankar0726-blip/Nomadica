@@ -1,22 +1,23 @@
 "use client";
 import { useId, useState } from "react";
 import { Truck } from "lucide-react";
-import { deliveryEstimate, isValidPincode } from "@/lib/products/delivery";
-import { POLICY } from "@/lib/site";
+import { deliveryEstimate, isValidPincode, pinCodeMessage } from "@/lib/products/delivery";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { formatINR } from "@/lib/pricing";
 import { COLORS, FONTS, RADIUS } from "@/components/shop/tokens";
 
 /**
  * PIN code check. There is no courier serviceability lookup, so this only checks the PIN
- * format and shows the store's standard estimate from POLICY. Cash on delivery is offered
+ * format and shows the store's standard estimate from the saved shop rules. Cash on delivery is offered
  * at checkout for every Indian address.
  */
 export function DeliveryCheck() {
+  const { policy } = useSiteSettings();
   const inputId = useId();
   const resultId = useId();
   const [pin, setPin] = useState("");
   const [result, setResult] = useState<{ ok: boolean; pin: string } | null>(null);
-  const estimate = deliveryEstimate();
+  const estimate = deliveryEstimate(policy);
 
   return (
     <div style={{ border: `1px solid ${COLORS.border}`, borderRadius: RADIUS.card, padding: "1rem", marginBottom: "1.5rem", backgroundColor: COLORS.surface }}>
@@ -56,16 +57,16 @@ export function DeliveryCheck() {
         </button>
       </form>
       <div id={resultId} role="status" aria-live="polite" style={{ fontFamily: FONTS.sans, fontSize: "0.8125rem", lineHeight: 1.6, marginTop: result ? "0.75rem" : 0 }}>
-        {result && !result.ok && <p style={{ color: COLORS.error, margin: 0 }}>Please enter a valid 6-digit PIN code.</p>}
+        {result && !result.ok && <p style={{ color: COLORS.error, margin: 0 }}>{pinCodeMessage(result.pin, "Please enter a valid 6-digit PIN code.")}</p>}
         {result?.ok && (
           <ul style={{ listStyle: "none", padding: 0, margin: 0, color: COLORS.charcoal }}>
             <li>
-              Delivery to {result.pin}: usually {estimate.total ?? `${POLICY.processingDays} + ${POLICY.deliveryDays} business days`} after you order.
+              Delivery to {result.pin}: usually {estimate.total ?? `${policy.processingDays} + ${policy.deliveryDays} business days`} after you order.
             </li>
             <li style={{ color: COLORS.muted }}>{estimate.detail}</li>
             <li>Cash on delivery available.</li>
             <li style={{ color: COLORS.muted }}>
-              Free shipping on orders of {formatINR(POLICY.freeShippingThreshold)} or more; {formatINR(POLICY.shippingFee)} below that.
+              Free shipping on orders of {formatINR(policy.freeShippingThreshold)} or more; {formatINR(policy.shippingFee)} below that.
             </li>
           </ul>
         )}

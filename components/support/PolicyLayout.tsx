@@ -2,10 +2,11 @@
 //
 // Shared layout for the support hub, FAQ, contact and every policy page, so they all look
 // the same: dark banner, white content card, optional summary box and table of contents,
-// "Last updated" line and a "Still need help?" footer.
+// "Last updated" line and a "Still need help?" footer. Server components: contact details
+// come from Website details (getSiteInfo).
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { SITE } from "@/lib/site";
+import { getSiteInfo } from "@/lib/settings/server";
 
 export interface PolicySection {
   /** Anchor id, used by the table of contents. */
@@ -19,8 +20,9 @@ export const POLICY_ACCENT = "#6B4E37";
 
 const bodyText = "rgba(30,30,30,0.8)";
 
-/** Email link in the policy style. */
-export function MailLink({ email = SITE.supportEmail }: { email?: string }) {
+/** Email link in the policy style. Without `email`, the support email from Website details. */
+export async function MailLink({ email }: { email?: string }) {
+  if (!email) email = (await getSiteInfo()).site.supportEmail;
   return (
     <a href={`mailto:${email}`} style={{ color: POLICY_ACCENT, fontWeight: 600, textDecoration: "underline" }}>
       {email}
@@ -50,7 +52,30 @@ export function PolicyList({ items }: { items: ReactNode[] }) {
   );
 }
 
-export default function PolicyLayout({
+/**
+ * Page text as HTML in the policy style (paragraphs, headings, lists, links). The HTML must
+ * already be safe: escaped built-in text or Shopify HTML after sanitizeDescriptionHtml.
+ */
+export function RichText({ html }: { html: string }) {
+  return (
+    <div
+      className={[
+        "[&_p]:my-3 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        "[&_h2]:mt-8 [&_h2]:mb-3 [&_h2]:text-[1.35rem] [&_h2]:font-semibold [&_h2]:text-[#1E1E1E]",
+        "[&_h3]:mt-5 [&_h3]:mb-1 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-[#1E1E1E]",
+        "[&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:font-semibold [&_h4]:text-[#1E1E1E]",
+        "[&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:mb-1",
+        "[&_blockquote]:my-4 [&_blockquote]:border-l-4 [&_blockquote]:border-[#6B4E37] [&_blockquote]:pl-4 [&_blockquote]:italic",
+        "[&_a]:font-semibold [&_a]:text-[#6B4E37] [&_a]:underline [&_strong]:text-[#1E1E1E]",
+        "[&_table]:my-4 [&_table]:w-full [&_table]:border-collapse [&_th]:border-b [&_th]:border-black/10 [&_th]:bg-[#F7F3EE] [&_th]:p-3 [&_th]:text-left [&_td]:border-b [&_td]:border-black/10 [&_td]:p-3",
+      ].join(" ")}
+      // Safe: see the comment above (escaped or sanitised HTML only).
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+export default async function PolicyLayout({
   title,
   intro,
   summary,
@@ -72,6 +97,7 @@ export default function PolicyLayout({
   children?: ReactNode;
   showHelpFooter?: boolean;
 }) {
+  const { site } = await getSiteInfo();
   return (
     <div style={{ backgroundColor: "#F9F8F6", minHeight: "100vh", paddingBottom: "4rem" }}>
       <div className="px-4 py-12 sm:py-20 text-center" style={{ backgroundColor: POLICY_ACCENT, color: "#FFFFFF" }}>
@@ -180,7 +206,7 @@ export default function PolicyLayout({
                 Still need help?
               </h2>
               <p style={{ margin: 0 }}>
-                Email us at <MailLink /> and we&apos;ll reply within {SITE.supportResponse}, or visit the{" "}
+                Email us at <MailLink email={site.supportEmail} /> and we&apos;ll reply within {site.supportResponse}, or visit the{" "}
                 <PolicyLink href="/support">Help Centre</PolicyLink>.
               </p>
             </div>

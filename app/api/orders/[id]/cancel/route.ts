@@ -9,6 +9,7 @@ import { LockBusyError } from '@/lib/checkout/lock';
 import { CheckoutError } from '@/lib/checkout/validation';
 import { CustomerAuthError } from '@/lib/shopify/customerOrders';
 import { cancelledMessage } from '@/lib/orders/cancellation';
+import { getSiteInfo } from '@/lib/settings/server';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: rawId } = await params;
@@ -26,7 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   try {
     const result = await cancelCustomerOrder({ customerAccessToken, orderId: id, reason, note });
-    return NextResponse.json({ success: true, ...result, message: cancelledMessage(result) });
+    return NextResponse.json({ success: true, ...result, message: cancelledMessage(result, await getSiteInfo()) });
   } catch (error) {
     if (error instanceof CustomerAuthError) {
       return NextResponse.json({ error: 'Please sign in again to cancel this order.' }, { status: 401 });

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
+import { useEditorGuard } from "./useEditorGuard";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -123,11 +124,14 @@ export function CollectionEditor({ collection }: { collection: AdminCollection |
 
   const membershipEditable = isNew || collection.membershipEditableHere;
 
+  const form = { title, description, imageUrl, imageAlt, published, kind, products: products.map((p) => p.id), tagRules, matchAll };
+  const guard = useEditorGuard(form);
+
   function save(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return setMessage({ kind: "err", text: "Title is required." });
     setMessage(null);
-    startTransition(async () => {
+    startTransition(() => guard.once(async () => {
       const r = await saveCollection(collection?.id ?? null, {
         title,
         description,
@@ -141,13 +145,14 @@ export function CollectionEditor({ collection }: { collection: AdminCollection |
         matchAll,
       });
       if (!r.ok) return setMessage({ kind: "err", text: r.error });
+      guard.markSaved(form);
       if (isNew && r.id) {
         router.replace(`/admin/collections/${numericId(r.id)}`);
         return;
       }
       setMessage({ kind: "ok", text: r.message ?? "Saved." });
       router.refresh();
-    });
+    }));
   }
 
   function confirmDelete() {

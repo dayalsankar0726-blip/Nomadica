@@ -10,33 +10,8 @@ import { api } from "@/components/api/api";
 import Image from "next/image";
 import { getShopifyImageUrl } from "@/lib/images/shopifyImage";
 import { formatINR } from "@/lib/pricing";
-import { POLICY } from "@/lib/site";
-
-type NavLink = { label: string; href: string; children?: { label: string; href: string }[] };
-
-const navLinks: NavLink[] = [
-  { label: "HOME", href: "/" },
-  {
-    label: "SHOP",
-    href: "/shop",
-    children: [
-      { label: "Shop All", href: "/shop" },
-      { label: "New Arrivals", href: "/shop/new-arrivals" },
-      { label: "Best Sellers", href: "/shop/best-sellers" },
-      { label: "Collections", href: "/shop/collections" },
-    ],
-  },
-  { label: "JOURNAL", href: "/journal" },
-  { label: "INSPIRATION", href: "/brand/story" },
-  { label: "ABOUT", href: "/brand/about" },
-];
-
-/** Secondary links shown in the mobile menu (desktop gets them in the footer / account menu). */
-const helpLinks = [
-  { label: "Track Order", href: "/order-tracking" },
-  { label: "Help & FAQ", href: "/support/faq" },
-  { label: "Contact Us", href: "/support/contact" },
-];
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { DEFAULT_HEADER_MENU, MOBILE_HELP_LINKS, type SiteMenuItem } from "@/lib/content/default-menus";
 
 const LOGO_SRC = "/Nomadica-main-logo.jpg"; // 1200 x 273
 const LOGO_RATIO = 1200 / 273;
@@ -176,7 +151,9 @@ function Badge({ count, color }: { count: number; color: string }) {
   );
 }
 
-export default function Navbar() {
+/** `menu`: the header menu from the dashboard (Shopify "main-menu"); items with `items` open a dropdown. */
+export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenuItem[] }) {
+  const { policy } = useSiteSettings();
   const { isAuthenticated, user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
@@ -191,7 +168,6 @@ export default function Navbar() {
   const mobileCloseRef = useRef<HTMLButtonElement>(null);
   const cartPanelRef = useRef<HTMLDivElement>(null);
   const cartCloseRef = useRef<HTMLButtonElement>(null);
-  const shopMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -320,7 +296,7 @@ export default function Navbar() {
     if (!openDropdown) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (shopMenuRef.current?.contains(target) || userMenuRef.current?.contains(target)) return;
+      if ((target as Element).closest?.("[data-nav-dropdown]") || userMenuRef.current?.contains(target)) return;
       setOpenDropdown(null);
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -342,7 +318,7 @@ export default function Navbar() {
   const lines: CartLine[] = cart?.lines?.edges?.map((edge: { node: CartLine }) => edge.node) ?? [];
   const totalItems = lines.reduce((acc: number, line: CartLine) => acc + (line.quantity || 0), 0);
   const subtotal = parseFloat(cart?.cost?.subtotalAmount?.amount || "0");
-  const toFreeShipping = POLICY.freeShippingThreshold - subtotal;
+  const toFreeShipping = policy.freeShippingThreshold - subtotal;
   const wishlistHref = mounted && !isAuthenticated ? "/account/login?redirect=/account/wishlist" : "/account/wishlist";
   const showWishlistCount = mounted && isAuthenticated ? wishlistCount : 0;
   // Sign-in links bring the shopper back to the page they were on.
@@ -421,43 +397,45 @@ export default function Navbar() {
             }}
             className="hidden lg:flex"
           >
-            {navLinks.map((link) => (
-              <li key={link.label}>
-                {link.children ? (
+            {menu.map((link, i) => {
+              const key = `nav-${i}`;
+              return (
+              <li key={key}>
+                {link.items.length > 0 ? (
                   <div
-                    ref={shopMenuRef}
+                    data-nav-dropdown
                     style={{ position: "relative", display: "flex", alignItems: "center" }}
-                    onMouseEnter={() => setOpenDropdown(link.label)}
-                    onMouseLeave={() => setOpenDropdown((cur) => (cur === link.label ? null : cur))}
+                    onMouseEnter={() => setOpenDropdown(key)}
+                    onMouseLeave={() => setOpenDropdown((cur) => (cur === key ? null : cur))}
                     onKeyDown={dropdownKeyDown}
                     onBlur={dropdownBlur}
                   >
                     <Link
-                      href={link.href}
-                      className={`nav-link ${checkActive(link.href) ? "nav-link-active" : ""}`}
-                      aria-current={pathname === link.href ? "page" : undefined}
+                      href={link.url}
+                      className={`nav-link ${checkActive(link.url) ? "nav-link-active" : ""}`}
+                      aria-current={pathname === link.url ? "page" : undefined}
                       style={{ fontSize: "0.875rem", fontWeight: 600, letterSpacing: "0.02em", padding: "0.75rem 0" }}
                     >
-                      {link.label}
+                      {link.title}
                     </Link>
                     <button
                       type="button"
-                      aria-label={`${link.label.charAt(0)}${link.label.slice(1).toLowerCase()} menu`}
-                      aria-expanded={openDropdown === link.label}
-                      aria-controls="shop-menu"
-                      onClick={() => setOpenDropdown(openDropdown === link.label ? null : link.label)}
+                      aria-label={`${link.title.charAt(0).toUpperCase()}${link.title.slice(1).toLowerCase()} menu`}
+                      aria-expanded={openDropdown === key}
+                      aria-controls={`${key}-menu`}
+                      onClick={() => setOpenDropdown(openDropdown === key ? null : key)}
                       style={{ background: "none", border: "none", cursor: "pointer", color: "#1E1E1E", display: "flex", alignItems: "center", justifyContent: "center", width: "28px", height: "44px", padding: 0 }}
                     >
                       <ChevronDown
                         size={14}
                         aria-hidden="true"
-                        style={{ transform: openDropdown === link.label ? "rotate(180deg)" : "none", transition: "transform 0.2s ease" }}
+                        style={{ transform: openDropdown === key ? "rotate(180deg)" : "none", transition: "transform 0.2s ease" }}
                       />
                     </button>
 
                     <div
-                      id="shop-menu"
-                      hidden={openDropdown !== link.label}
+                      id={`${key}-menu`}
+                      hidden={openDropdown !== key}
                       style={{
                         position: "absolute",
                         top: "100%",
@@ -472,15 +450,15 @@ export default function Navbar() {
                       }}
                     >
                       <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                        {link.children.map((child) => (
-                          <li key={child.label}>
+                        {link.items.map((child, c) => (
+                          <li key={`${key}-${c}`}>
                             <Link
-                              href={child.href}
+                              href={child.url}
                               className="nav-dropdown-item"
-                              aria-current={pathname === child.href ? "page" : undefined}
+                              aria-current={pathname === child.url ? "page" : undefined}
                               style={{ ...dropdownItemStyle, padding: "0.5rem 1.25rem", fontFamily: "var(--font-heading), serif", fontSize: "0.9375rem", fontWeight: 500 }}
                             >
-                              {child.label}
+                              {child.title}
                             </Link>
                           </li>
                         ))}
@@ -489,16 +467,17 @@ export default function Navbar() {
                   </div>
                 ) : (
                   <Link
-                    href={link.href}
-                    className={`nav-link ${checkActive(link.href) ? "nav-link-active" : ""}`}
-                    aria-current={checkActive(link.href) ? "page" : undefined}
+                    href={link.url}
+                    className={`nav-link ${checkActive(link.url) ? "nav-link-active" : ""}`}
+                    aria-current={checkActive(link.url) ? "page" : undefined}
                     style={{ fontSize: "0.875rem", fontWeight: 600, letterSpacing: "0.02em", display: "flex", alignItems: "center", padding: "0.75rem 0" }}
                   >
-                    {link.label}
+                    {link.title}
                   </Link>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
 
           <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
@@ -729,15 +708,17 @@ export default function Navbar() {
           </Link>
 
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {navLinks.map((link) => (
-              <li key={link.label} style={{ borderBottom: "1px solid rgba(30,30,30,0.08)" }}>
-                {link.children ? (
+            {menu.map((link, i) => {
+              const key = `nav-${i}`;
+              return (
+              <li key={key} style={{ borderBottom: "1px solid rgba(30,30,30,0.08)" }}>
+                {link.items.length > 0 ? (
                   <>
                     <button
                       type="button"
-                      aria-expanded={mobileExpanded === link.label}
-                      aria-controls={`mobile-sub-${link.label}`}
-                      onClick={() => setMobileExpanded(mobileExpanded === link.label ? null : link.label)}
+                      aria-expanded={mobileExpanded === key}
+                      aria-controls={`mobile-sub-${key}`}
+                      onClick={() => setMobileExpanded(mobileExpanded === key ? null : key)}
                       style={{
                         width: "100%",
                         display: "flex",
@@ -754,21 +735,21 @@ export default function Navbar() {
                         textAlign: "left",
                       }}
                     >
-                      {link.label}
+                      {link.title}
                       <ChevronDown
                         size={18}
                         aria-hidden="true"
                         style={{
-                          transform: mobileExpanded === link.label ? "rotate(180deg)" : "rotate(0)",
+                          transform: mobileExpanded === key ? "rotate(180deg)" : "rotate(0)",
                           transition: "transform 0.2s ease",
                         }}
                       />
                     </button>
-                    <ul id={`mobile-sub-${link.label}`} hidden={mobileExpanded !== link.label} style={{ listStyle: "none", margin: 0, padding: "0 0 1rem" }}>
-                      {link.children.map((child) => (
-                        <li key={child.label}>
+                    <ul id={`mobile-sub-${key}`} hidden={mobileExpanded !== key} style={{ listStyle: "none", margin: 0, padding: "0 0 1rem" }}>
+                      {link.items.map((child, c) => (
+                        <li key={`${key}-${c}`}>
                           <Link
-                            href={child.href}
+                            href={child.url}
                             style={{
                               display: "flex",
                               alignItems: "center",
@@ -781,7 +762,7 @@ export default function Navbar() {
                               textDecoration: "none",
                             }}
                           >
-                            {child.label}
+                            {child.title}
                           </Link>
                         </li>
                       ))}
@@ -789,8 +770,8 @@ export default function Navbar() {
                   </>
                 ) : (
                   <Link
-                    href={link.href}
-                    aria-current={checkActive(link.href) ? "page" : undefined}
+                    href={link.url}
+                    aria-current={checkActive(link.url) ? "page" : undefined}
                     style={{
                       display: "block",
                       padding: "1rem 0",
@@ -801,21 +782,22 @@ export default function Navbar() {
                       textDecoration: "none",
                     }}
                   >
-                    {link.label}
+                    {link.title}
                   </Link>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
 
           <ul style={{ listStyle: "none", margin: "1rem 0 0", padding: 0 }}>
-            {helpLinks.map((link) => (
-              <li key={link.href}>
+            {MOBILE_HELP_LINKS.map((link) => (
+              <li key={link.url}>
                 <Link
-                  href={link.href}
+                  href={link.url}
                   style={{ display: "flex", alignItems: "center", minHeight: "44px", fontFamily: BODY_FONT, fontSize: "0.9375rem", color: "#1E1E1E", textDecoration: "none" }}
                 >
-                  {link.label}
+                  {link.title}
                 </Link>
               </li>
             ))}

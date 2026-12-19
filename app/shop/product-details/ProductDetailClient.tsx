@@ -5,7 +5,7 @@ import { compareAtPrice, discountPercent, formatINR } from "@/lib/pricing";
 import { sizeOptions, variantForSize } from "@/lib/products/sizes";
 import { sizeChartFor } from "@/lib/products/sizeChart";
 import { mapProductNode } from "@/lib/products/listing";
-import { POLICY } from "@/lib/site";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { api } from "@/components/api/api";
 import { ProductCarouselSection } from "@/components/shop/ProductCarouselSection";
 import { groupProducts } from "@/utils/productGroup";
@@ -55,6 +55,7 @@ const sameId = (a?: string, b?: string) =>
   !!a && !!b && (a === b || (String(a).replace(/\D/g, "") !== "" && String(a).replace(/\D/g, "") === String(b).replace(/\D/g, "")));
 
 export default function ProductDetailClient({ initialProduct, initialAllEdges = [], initialMockupLookup = {}, initialRelated = [] }: ProductDetailClientProps) {
+  const { policy } = useSiteSettings();
   const router = useRouter();
   const wishlist = useWishlist();
   const lookup = initialMockupLookup;
@@ -315,7 +316,7 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
 
           <ShareProduct title={product.name} path={productPath} />
 
-          <TrustBadges freeShippingFrom={formatINR(POLICY.freeShippingThreshold)} />
+          <TrustBadges freeShippingFrom={formatINR(policy.freeShippingThreshold)} />
 
           <ProductAccordions product={product} isTee={!!sizeChart} />
         </div>
