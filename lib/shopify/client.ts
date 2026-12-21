@@ -19,16 +19,25 @@ interface ShopifyClientOptions {
 }
 
 /**
+ * A key that can change over time, such as Shopify's 24-hour Admin API keys.
+ * `get` returns a valid key; `invalidate` drops it so the next `get` fetches a new one.
+ */
+export interface AccessTokenSource {
+  get(): Promise<string>;
+  invalidate(): void;
+}
+
+/**
  * Base Shopify GraphQL Client
  */
 export class ShopifyClient {
   private shopUrl: string;
-  private accessToken: string;
+  private accessToken: string | AccessTokenSource;
   private apiVersion: string;
 
   constructor(
     shopUrl: string,
-    accessToken: string,
+    accessToken: string | AccessTokenSource,
     options: ShopifyClientOptions = {}
   ) {
     this.shopUrl = shopUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -52,6 +61,8 @@ export class ShopifyClient {
     options?: { cache?: RequestCache; next?: { revalidate?: number | false; tags?: string[] } }
   ): Promise<T> {
     const endpoint = this.getEndpoint(api);
+    const source = typeof this.accessToken === 'string' ? null : this.accessToken;
+    const token = source ? await source.get() : (this.accessToken as string);
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -59,9 +70,9 @@ export class ShopifyClient {
 
     // Use appropriate header based on API type
     if (api === 'storefront') {
-      headers['X-Shopify-Storefront-Access-Token'] = this.accessToken;
+      headers['X-Shopify-Storefront-Access-Token'] = token;
     } else {
-      headers['X-Shopify-Access-Token'] = this.accessToken;
+      headers['X-Shopify-Access-Token'] = token;
     }
 
     const fetchOptions: RequestInit & {
@@ -86,7 +97,15 @@ export class ShopifyClient {
     }
 
     try {
-      const response = await fetch(endpoint, fetchOptions);
+      let response = await fetch(endpoint, fetchOptions);
+
+      // A changing key can expire or be revoked early: fetch a fresh one and try once more.
+      if (response.status === 401 && source) {
+        source.invalidate();
+        const fresh = await source.get();
+        headers[api === 'storefront' ? 'X-Shopify-Storefront-Access-Token' : 'X-Shopify-Access-Token'] = fresh;
+        response = await fetch(endpoint, fetchOptions);
+      }
 
       if (!response.ok) {
         throw new Error(

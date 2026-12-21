@@ -1,7 +1,7 @@
 // lib/shopify/collections-admin.ts
 //
 // Reads and writes Shopify collections for the content admin, through the Admin API
-// (SHOPIFY_ADMIN_ACCESS_TOKEN, server only). Needs the scopes read_products, write_products,
+// (see lib/shopify/admin.ts, server only). Needs the scopes read_products, write_products,
 // read_publications and write_publications.
 //
 // Note on API versions: Shopify 2026-10 marks `collectionCreate/collectionUpdate(input:)`,

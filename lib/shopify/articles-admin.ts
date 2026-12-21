@@ -1,7 +1,7 @@
 // lib/shopify/articles-admin.ts
 //
 // Reads and writes Journal articles (Shopify blog posts) for the content admin, through the
-// Admin API (SHOPIFY_ADMIN_ACCESS_TOKEN, server only). Needs the scopes read_content and
+// Admin API (see lib/shopify/admin.ts, server only). Needs the scopes read_content and
 // write_content (or read/write_online_store_pages).
 //
 // Articles go into the blog with the handle "news", which the website's /journal page reads.

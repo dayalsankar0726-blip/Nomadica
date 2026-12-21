@@ -491,7 +491,9 @@ cp .env.example .env.local
 |---|---|---|---|
 | `SHOPIFY_APP_URL` | Production | `your-store.myshopify.com` | Shopify store domain |
 | `NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN` | Production | `atkn_...` | Public Storefront API token: catalog, cart, customer accounts |
-| `SHOPIFY_ADMIN_ACCESS_TOKEN` | Production | `shpat_...` | Server-only Admin API token used to create orders and look up order tracking. Needs `read_orders`, `write_draft_orders`, `read_draft_orders`, `read_products`. Never expose it to the browser. |
+| `SHOPIFY_CLIENT_ID` | Production | `abc123...` | Client ID of the dashboard's Shopify app (made in the Shopify Dev Dashboard). With the secret, the server trades it for an Admin API key that lasts about 24 hours and renews it by itself. Needs the access listed on the dashboard's Settings page. |
+| `SHOPIFY_CLIENT_SECRET` | Production | `shpss_...` | Client secret of that app. Server only; never expose it to the browser. |
+| `SHOPIFY_ADMIN_ACCESS_TOKEN` | Optional | `shpat_...` | Only for an older app made in Shopify admin before 2026: its permanent Admin API token, used instead of the Client ID and secret when set. Never expose it to the browser. |
 | `SHOPIFY_API_VERSION` | Optional | `2026-10` | Shopify API version for Storefront and Admin requests. Shopify supports each version for about 12 months, so review it yearly. |
 | `SHOPIFY_ADMIN_SHOP` | Optional | `your-store.myshopify.com` | Admin API domain; defaults to `SHOPIFY_APP_URL` |
 | `RAZORPAY_KEY_ID` | For card/UPI | `rzp_test_...` | Razorpay key ID |

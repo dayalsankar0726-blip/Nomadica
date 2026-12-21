@@ -270,7 +270,7 @@ export async function demoSignIn(email: string, password: string): Promise<Actio
 // --- Shopify collections -------------------------------------------------------------------
 // Saved straight into Shopify through the Admin API (or the in-memory store in local demo).
 
-const NO_SHOPIFY = 'The Shopify connection isn’t set up yet (SHOPIFY_ADMIN_ACCESS_TOKEN is missing).';
+const NO_SHOPIFY = 'The Shopify connection isn’t set up yet (the Shopify app’s Client ID and secret are missing).';
 
 async function shopifyFailure(err: unknown): Promise<ActionResult> {
   console.error('Shopify collections request failed:', err);

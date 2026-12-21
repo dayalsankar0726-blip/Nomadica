@@ -16,6 +16,7 @@ export const SHOPIFY_SCOPES: { scope: string; why: string }[] = [
   { scope: "read_orders", why: "Dashboard and Orders (last 60 days)" },
   { scope: "read_all_orders", why: "Orders older than 60 days (Shopify asks for a reason)" },
   { scope: "read_customers", why: "Customers page" },
+  { scope: "write_orders, read_draft_orders, write_draft_orders", why: "Website checkout and customers cancelling an order" },
   { scope: "Protected customer data: name, email, phone, address", why: "Names and contact details on Orders and Customers" },
 ];
 
@@ -57,6 +58,13 @@ export function SettingsView({ email, role, demo, shopify }: { email: string; ro
           </Typography>
         </Stack>
         <Typography sx={{ fontSize: 14, color: "text.secondary", mb: 1.5 }}>
+          {shopify === "missing" && (
+            <Box component="ol" sx={{ pl: 2.5, mt: 0, mb: 1.5, "& li": { mb: 0.5 } }}>
+              <li>The store owner creates an app in Shopify&apos;s Dev Dashboard (dev.shopify.com) and installs it on the store.</li>
+              <li>In the app&apos;s settings, they turn on the access listed below.</li>
+              <li>They copy the app&apos;s Client ID and Client secret into the website settings on Vercel as SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET, with the store address (your-store.myshopify.com) as SHOPIFY_APP_URL, then redeploy.</li>
+            </Box>
+          )}
           The store owner gives the dashboard&apos;s Shopify app this access. If a page says it has no permission, the matching item is missing.
         </Typography>
         <Stack component="ul" spacing={1} sx={{ listStyle: "none", p: 0, m: 0 }}>

@@ -1,7 +1,7 @@
 // lib/shopify/products-admin.ts
 //
 // Reads and writes Shopify products for the content admin through the Admin API
-// (SHOPIFY_ADMIN_ACCESS_TOKEN, server only). Needs the scopes read_products, write_products,
+// (see lib/shopify/admin.ts, server only). Needs the scopes read_products, write_products,
 // read_inventory, write_inventory, read_locations, read_publications and write_publications.
 //
 // Saving uses `productSet` (API 2026-10), which takes the whole product at once. Its list
