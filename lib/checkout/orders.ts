@@ -103,6 +103,41 @@ export async function confirmOrderTotal(cart: ServerCart): Promise<void> {
   }
 }
 
+/**
+ * Refuses a bag with more of a size than the store has. Shopify doesn't check this for orders
+ * made by the website, so without it the last shirt could be sold twice. If Shopify can't answer,
+ * the order goes on: sold-out sizes were already refused with the cart.
+ */
+export async function confirmStock(cart: ServerCart): Promise<void> {
+  const admin = getAdminClient();
+  if (!admin) return; // confirmOrderTotal decides what a missing admin API means.
+  let nodes: { id: string; title: string; sellableOnlineQuantity: number; inventoryPolicy: string; inventoryItem?: { tracked: boolean }; product: { title: string } }[];
+  try {
+    const data = await admin.request(
+      `query CheckoutStock($ids: [ID!]!) {
+        nodes(ids: $ids) { ... on ProductVariant { id title sellableOnlineQuantity inventoryPolicy inventoryItem { tracked } product { title } } }
+      }`,
+      { ids: [...new Set(cart.lines.map((l) => l.variantId))] }
+    );
+    nodes = (data?.nodes ?? []).filter((n: { id?: string } | null) => n?.id);
+  } catch (error) {
+    console.error('[orders] stock check failed:', error instanceof Error ? error.message : error);
+    return;
+  }
+  for (const v of nodes) {
+    if (v.inventoryPolicy === 'CONTINUE' || !v.inventoryItem?.tracked) continue;
+    const wanted = cart.lines.filter((l) => l.variantId === v.id).reduce((n, l) => n + l.quantity, 0);
+    if (wanted <= v.sellableOnlineQuantity) continue;
+    const name = v.title && v.title !== 'Default Title' ? `${v.product.title} (${v.title})` : v.product.title;
+    throw new CheckoutError(
+      v.sellableOnlineQuantity > 0
+        ? `Only ${v.sellableOnlineQuantity} of ${name} left in stock. Please lower the quantity in your bag.`
+        : `${name} is sold out. Please remove it from your bag.`,
+      409
+    );
+  }
+}
+
 /** The Shopify tag that links an order to its Razorpay payment. */
 export const paymentTag = (paymentId: string) => `rzp-${paymentId}`;
 

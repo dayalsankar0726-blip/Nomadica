@@ -337,11 +337,13 @@ export function groupProducts(products: any[], mockupLookup: Record<string, any>
     if (!product) continue;
 
     const name = (product.name || product.title || "").trim();
-    const parsedColor = parseProduct(product);
+    const parsed = parseProduct(product);
 
     // A product with colours of its own is a complete design: it keeps its own card, name and
     // photos. Only single-colour products are combined by type into one card with swatches.
     const own = ownColours(product);
+    // One colour: its name and shade are the ones the admin gave it, not a guess from the title.
+    const parsedColor = own.length === 1 ? { ...parsed, colorName: own[0].name, colorHex: own[0].hex } : parsed;
 
     // Resolve the Product Type Configuration metaobject
     let metaConfig = own.length > 1 ? null : resolveProductTypeConfiguration(product, mockupLookup);
@@ -392,6 +394,7 @@ export function groupProducts(products: any[], mockupLookup: Record<string, any>
           image: c.image || variant.image,
           hoverImage: c.image || variant.hoverImage,
           price: parseFloat(c.variants[0]?.node?.price?.amount ?? "") || variant.price,
+          originalPrice: parseFloat(c.variants[0]?.node?.compareAtPrice?.amount ?? "") || undefined,
           allVariants: c.variants,
           soldOut: !c.available,
           limited: limitedFor(details, c.name),

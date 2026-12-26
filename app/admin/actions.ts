@@ -16,7 +16,7 @@ import { DEMO_COOKIE, DEMO_LOGIN, DEMO_PREVIEW_COOKIE, demoAllowed, isDemo } fro
 import * as demo from '@/lib/content/demo-actions';
 import { COLLECTION_INPUT, isCollectionGid, type AdminProduct } from '@/lib/content/collections';
 import { collectionsBackend } from '@/lib/content/collections-backend';
-import { PRODUCT_INPUT, isPrintOnDemand, isProductGid } from '@/lib/content/products';
+import { PRODUCT_INPUT, isPrintOnDemand, isProductGid, settleStock } from '@/lib/content/products';
 import { productsBackend } from '@/lib/content/products-backend';
 import { ARTICLE_INPUT, isArticleGid } from '@/lib/content/articles';
 import { articlesBackend } from '@/lib/content/articles-backend';
@@ -381,7 +381,8 @@ export async function saveProduct(id: string | null, input: unknown): Promise<Ac
     const before = id === null ? null : await backend.get(id);
     if (id !== null && !before) return fail('This product no longer exists in Shopify.');
     // Which pages show it is chosen on those pages, so saving the product never changes that.
-    let input = { ...parsed.data, published: parsed.data.published ?? before?.published ?? true, collectionIds: before?.collectionIds ?? [] };
+    const stock = settleStock(before?.variants ?? [], parsed.data.variants);
+    let input = { ...parsed.data, variants: stock.rows, published: parsed.data.published ?? before?.published ?? true, collectionIds: before?.collectionIds ?? [] };
     if (before && isPrintOnDemand(before)) {
       // Print-on-demand products: sizes, colours and SKUs stay exactly as the print app set them.
       const edits = new Map(input.variants.filter((v) => v.id).map((v) => [v.id, v]));
@@ -396,7 +397,8 @@ export async function saveProduct(id: string | null, input: unknown): Promise<Ac
     }
     const r = await backend.save(before, input);
     if ('error' in r) return fail(r.error);
-    if (r.warning) return { ok: true, id: r.id, warning: true, message: `Saved, but ${r.warning}` };
+    const warning = [r.warning, stock.stale ? 'some stock numbers changed while you were editing (maybe a new order), so yours weren’t used. Reload the page to see the new numbers.' : ''].filter(Boolean).join(' Also, ');
+    if (warning) return { ok: true, id: r.id, warning: true, message: `Saved, but ${warning}` };
     return { ok: true, id: r.id, message: `${before ? 'Saved.' : 'Product added. To show it to customers, select it on Home, Shop All, New Arrivals, Best Sellers or a collection.'}${note}` };
   } catch (err) {
     return shopifyFailure(err);

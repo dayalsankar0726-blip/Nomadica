@@ -77,7 +77,7 @@ const PRODUCT_CARD_FIELDS = `
       }
     }
   }
-  variants(first: 25) {
+  variants(first: 100) {
     edges {
       node {
         id
@@ -467,12 +467,20 @@ export const STOREFRONT_QUERIES = {
                 ... on ProductVariant {
                   id
                   title
+                  availableForSale
+                  selectedOptions {
+                    name
+                    value
+                  }
                   image {
                     url
                   }
                   product {
                     id
                     title
+                    detailsField: metafield(namespace: "nomadica", key: "details") {
+                      value
+                    }
                     collections(first: 1) {
                       edges {
                         node {

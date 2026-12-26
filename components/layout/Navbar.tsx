@@ -1,4 +1,6 @@
 "use client";
+import type { LineLimit } from "@/lib/checkout/bagLimits";
+import { limitedText } from "@/lib/products/details";
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, type RefObject, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -185,6 +187,8 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
   // ---- Mini-cart state ----
   const [cartOpen, setCartOpen] = useState(false);
   const [cart, setCart] = useState<Cart>(null);
+  // Sold-out lines and "Only 3 left" numbers, by line.
+  const [limits, setLimits] = useState<Record<string, LineLimit>>({});
   const [cartLoading, setCartLoading] = useState(false);
   const [cartError, setCartError] = useState<string | null>(null);
   const [pendingLineId, setPendingLineId] = useState<string | null>(null);
@@ -200,6 +204,7 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
     try {
       const res = await api.cart.get(cartId);
       setCart(res.cart);
+      setLimits(res.limits ?? {});
       setCartError(null);
     } catch (err) {
       console.error("[NAVBAR] Failed to fetch cart:", err);
@@ -1001,6 +1006,11 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
                         </p>
                       </div>
 
+                      {(limits[line.id]?.soldOut || limits[line.id]?.left) && (
+                        <p style={{ fontFamily: BODY_FONT, fontSize: "0.8rem", fontWeight: 600, color: "#9A3412", margin: "0.5rem 0 0" }}>
+                          {limits[line.id].soldOut ? "Sold out. Please remove it." : `${limitedText(limits[line.id].left!)}${line.quantity > (limits[line.id].max ?? 0) ? ". Please lower the quantity." : ""}`}
+                        </p>
+                      )}
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.75rem", gap: "0.5rem" }}>
                         <div role="group" aria-label={`Quantity for ${title}`} style={{ display: "flex", alignItems: "center", border: "1px solid rgba(30,30,30,0.2)", borderRadius: "4px" }}>
                           <button
@@ -1019,9 +1029,9 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
                           <button
                             type="button"
                             onClick={() => handleUpdateQuantity(line, line.quantity + 1)}
-                            disabled={busy}
+                            disabled={busy || line.quantity >= Math.min(limits[line.id]?.soldOut ? 0 : limits[line.id]?.max ?? 10, 10)}
                             aria-label={`Increase quantity of ${title}`}
-                            style={{ width: "40px", height: "40px", border: "none", background: "none", cursor: "pointer", color: "#1E1E1E", display: "flex", alignItems: "center", justifyContent: "center" }}
+                            style={{ width: "40px", height: "40px", border: "none", background: "none", cursor: "pointer", opacity: line.quantity >= Math.min(limits[line.id]?.soldOut ? 0 : limits[line.id]?.max ?? 10, 10) ? 0.35 : 1, color: "#1E1E1E", display: "flex", alignItems: "center", justifyContent: "center" }}
                           >
                             <Plus size={16} aria-hidden="true" />
                           </button>

@@ -7,7 +7,8 @@ import { sampleFlatProducts } from '@/lib/content/demo-catalog';
 import { cookies } from 'next/headers';
 import { NextResponse, NextRequest } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
-import { cartPricing, loadServerCart, serverCartFromShopify, ServerCart } from '@/lib/checkout/serverCart';
+import { bagLimits } from '@/lib/checkout/bagLimits';
+import { bagItems, cartPricing, loadServerCart, sampleBagItems, serverCartFromShopify, ServerCart } from '@/lib/checkout/serverCart';
 
 /** A line as stored in the sample-cart cookie (and as sent in PUT bodies). */
 interface MockCartItem {
@@ -48,7 +49,7 @@ export async function GET(
       const data = await client.request(STOREFRONT_QUERIES.GET_CART, { id });
       if (data?.cart) {
         const { policy } = await getSiteInfo();
-        return NextResponse.json({ ...data, pricing: pricingOf(() => serverCartFromShopify(data.cart, policy)) });
+        return NextResponse.json({ ...data, limits: bagLimits(bagItems(data.cart)).limits, pricing: pricingOf(() => serverCartFromShopify(data.cart, policy)) });
       } else {
         console.warn(`[CART API] Live Shopify cart ${id} returned null. Falling back to local...`);
       }
@@ -127,7 +128,9 @@ export async function GET(
     pricing = cartPricing(await loadServerCart(id));
   } catch {}
 
+  const { limits } = bagLimits(sampleBagItems(items.map((item, i) => ({ id: `line_${i}`, quantity: item.quantity, variantId: String(item.merchandiseId || item.variantId || '') }))));
   return NextResponse.json({
+    limits,
     pricing,
     cart: {
       id,

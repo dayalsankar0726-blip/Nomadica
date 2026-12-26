@@ -244,7 +244,7 @@ export function ProductEditor({ product, charts, added, from }: {
   const [tags, setTags] = useState<string[]>(product?.tags ?? []);
   const [images, setImages] = useState<ProductImage[]>(product?.images ?? []);
   const [options, setOptions] = useState<ProductOption[]>(product ? usedOptions(product.options, product.variants) : DEFAULT_SIZES);
-  const [rows, setRows] = useState<ProductVariantRow[]>(product?.variants ?? buildVariantRows(DEFAULT_SIZES, [], { price: "" }));
+  const [rows, setRows] = useState<ProductVariantRow[]>(product?.variants.map((v) => ({ ...v, stockWas: v.stock })) ?? buildVariantRows(DEFAULT_SIZES, [], { price: "" }));
   const [shades, setShades] = useState(product?.colours ?? []);
   // Undefined until someone chooses: T-shirts then get the T-shirt chart by themselves.
   const [sizeChart, setSizeChart] = useState(product?.sizeChart);
@@ -267,7 +267,7 @@ export function ProductEditor({ product, charts, added, from }: {
     const saved = new Map(product.variants.map((v) => [v.options.join("/").toLowerCase(), v]));
     setRows(rows.map((r) => {
       const now = r.id ? undefined : saved.get(r.options.join("/").toLowerCase());
-      return now ? { ...r, id: now.id, inventoryItemId: now.inventoryItemId } : r;
+      return now ? { ...r, id: now.id, inventoryItemId: now.inventoryItemId, stockWas: r.stock } : r;
     }));
   }
 
@@ -387,6 +387,8 @@ export function ProductEditor({ product, charts, added, from }: {
       if (!r.ok) return setToast({ kind: "error", text: r.error });
       setStatus(nextStatus);
       guard.markSaved({ ...form, status: nextStatus });
+      // The numbers just saved are what the next change starts from.
+      if (!r.warning) setRows((now) => now.map((x) => (x.id ? { ...x, stockWas: rows.find((s) => s.id === x.id)?.stock ?? x.stockWas } : x)));
       if (isNew && r.id) return router.replace(`/admin/products/${numericId(r.id)}?added=${r.warning ? "check" : "ok"}`);
       setToast({ kind: r.warning ? "warning" : "success", text: r.message ?? "Saved." });
       router.refresh();

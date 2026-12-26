@@ -1,5 +1,6 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { variantForSize } from "@/lib/products/sizes";
 import { colourLabel } from "@/utils/productGroup";
 import React, { useState, useEffect, useId, useRef } from "react";
 import Image from "next/image";
@@ -90,7 +91,7 @@ export default function QuickViewModal({ product, onClose }: { product: any, onC
   const [error, setError] = useState("");
 
   const handleAddToCart = async () => {
-    if (!selectedSize) {
+    if (sizeOptions.length > 0 && !selectedSize) {
       setError("Please choose a size.");
       return;
     }
@@ -101,23 +102,11 @@ export default function QuickViewModal({ product, onClose }: { product: any, onC
     setError("");
     setAdding(true);
     try {
-      // Find the correct grouped product matching the selected color
-      const matchingColorProduct = colorVariants.find((cv: any) => cv.colorName === selectedColor) || product;
-      
-      // If we are looking for a variant within the selected product (e.g. Size)
-      const targetVariants = matchingColorProduct.id === product.id ? product.allVariants : 
-        (product.colorVariants?.find((cv: any) => cv.id === matchingColorProduct.id)?.allVariants || product.allVariants);
-
-      let variantId = matchingColorProduct.id;
-      
-      if (targetVariants && targetVariants.length > 0) {
-        const variant = targetVariants.find((v: any) => {
-          // If product colors are embedded in titles (the usual grouped case), 
-          // the Shopify variant likely only has "Size" as an option.
-          const hasSize = v.node?.selectedOptions?.find((o: any) => o.name === 'Size')?.value?.includes(selectedSize);
-          return hasSize;
-        });
-        if (variant) variantId = variant.node.id;
+      // The exact size of the chosen colour: "L" must never pick "XL", or another colour's L.
+      const variantId = variantForSize(currentVariants.map((v: any) => v.node ?? v), selectedSize || null)?.id;
+      if (!variantId) {
+        setError("This size is sold out. Please choose another.");
+        return;
       }
 
       let cartId = localStorage.getItem("nomadica_cart_id");

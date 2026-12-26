@@ -50,6 +50,8 @@ export interface ProductVariantRow {
   sku: string;
   /** Stock at the store's main location. */
   stock: number;
+  /** The stock when the screen was opened or last saved; tells a typed change from a sale. */
+  stockWas?: number;
   /** Shopify inventory item id, needed to change stock later. */
   inventoryItemId?: string;
 }
@@ -151,7 +153,9 @@ export const PRODUCT_INPUT = z
           price: money,
           compareAtPrice: optionalMoney,
           sku: plain(255),
-          stock: z.number().int().min(0).max(1_000_000),
+          // Below zero when more were sold than were in stock; the screen itself only types 0 or more.
+          stock: z.number().int().min(-1_000_000).max(1_000_000),
+          stockWas: z.number().int().optional(),
           inventoryItemId: z.string().optional(),
         }),
       )
@@ -246,6 +250,25 @@ export function setColourSize(
   if (!on) return rows.filter((r) => !isPair(r));
   const existing = new Set(rows.map((r) => rowKey(r.options)));
   return buildVariantRows(options, rows, { price: rows[0]?.price ?? '' }).filter((r) => existing.has(rowKey(r.options)) || isPair(r));
+}
+
+/**
+ * The stock to save. Only numbers the admin really changed count: for the others the store's
+ * number now stays, so a sale made while the screen was open is never undone. A changed number
+ * that no longer starts from the store's number isn't saved either (`stale`).
+ */
+export function settleStock<T extends ProductVariantRow>(before: Pick<ProductVariantRow, 'id' | 'stock'>[], rows: T[]): { rows: T[]; stale: boolean } {
+  const now = new Map(before.filter((v) => v.id).map((v) => [v.id, v.stock]));
+  let stale = false;
+  const settled = rows.map(({ stockWas, ...row }) => {
+    const current = row.id ? now.get(row.id) : undefined;
+    if (current === undefined) return { ...row, stock: Math.max(row.stock, 0) } as T;
+    if (stockWas === undefined || row.stock === stockWas) return { ...row, stock: stockWas === undefined ? row.stock : current } as T;
+    if (current === stockWas) return row as unknown as T;
+    stale = true;
+    return { ...row, stock: current } as T;
+  });
+  return { rows: settled, stale };
 }
 
 export const isProductGid = (v: unknown): v is string => typeof v === 'string' && /^gid:\/\/shopify\/Product\/\d+$/.test(v);

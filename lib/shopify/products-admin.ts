@@ -96,6 +96,8 @@ export class ShopifyProductsAdmin {
     );
     const p = data.product as Json | null;
     if (!p) return null;
+    // Stock at the main location, the same number `save` sets. Shopify's own total counts every location.
+    const atMain = new Map((await this.mainLocation()) ? ((await this.stock(id)) ?? []).map((r) => [r.inventoryItemId, r.available]) : []);
     const details = detailsOf(p);
     const rawOptions = (p.options ?? []) as Json[];
     const isDefault =
@@ -107,7 +109,7 @@ export class ShopifyProductsAdmin {
       price: String(v.price ?? '0'),
       compareAtPrice: v.compareAtPrice ? String(v.compareAtPrice) : '',
       sku: v.sku ?? '',
-      stock: v.inventoryQuantity ?? 0,
+      stock: atMain.get(v.inventoryItem?.id) ?? v.inventoryQuantity ?? 0,
       inventoryItemId: v.inventoryItem?.id,
     }));
     return {
@@ -190,20 +192,20 @@ export class ShopifyProductsAdmin {
     if (error || !data.productSet.product) return { error: error ?? 'Shopify did not save the product.' };
     const id = data.productSet.product.id as string;
 
-    // Stock changes on variants that already existed.
+    // From here the product exists, so a problem is a warning: an error would invite adding it twice.
+    const warnings: string[] = [];
+    // Stock changes on variants that already existed. Shopify refuses if a sale came in between.
     if (before && locationId) {
       const was = new Map(before.variants.map((v) => [v.id, v]));
       const quantities = input.variants
         .filter((row) => row.id && row.inventoryItemId && was.get(row.id)?.stock !== row.stock)
-        .map((row) => ({ inventoryItemId: row.inventoryItemId, locationId, quantity: row.stock, changeFromQuantity: null }));
+        .map((row) => ({ inventoryItemId: row.inventoryItemId, locationId, quantity: row.stock, changeFromQuantity: was.get(row.id)?.stock ?? null }));
       if (quantities.length) {
         const stockError = firstError(await this.sendQuantities(quantities));
-        if (stockError) return { error: `Saved, but the stock numbers weren't updated: ${stockError}` };
+        if (stockError) warnings.push(`the stock numbers weren’t updated: ${stockError}`);
       }
     }
 
-    // From here the product exists, so a problem is a warning: an error would invite adding it twice.
-    const warnings: string[] = [];
     // New photos only get their id now, in the order they were sent.
     const mediaIds = ((data.productSet.product.media?.nodes ?? []) as Json[]).map((m) => m.id as string);
     const detailsError = await this.saveDetails(id, {
@@ -215,6 +217,24 @@ export class ShopifyProductsAdmin {
       ...(input.sizeChart !== undefined ? { sizeChart: input.sizeChart } : {}),
       limited: input.limited,
     });
+    // A colour that lost its photo lets go of it, or shop cards and bags would keep showing the old one.
+    if (before && colourAt >= 0) {
+      const kept = new Set(input.images.map((img) => img.id));
+      const loose = input.variants.flatMap((row) => {
+        const old = before.images.find((img) => img.colour?.toLowerCase() === row.options[colourAt]?.toLowerCase());
+        return row.id && old?.id && kept.has(old.id) && !photoOf(row) ? [{ variantId: row.id, mediaIds: [old.id] }] : [];
+      });
+      if (loose.length) {
+        const freed: Json = await this.client.request(
+          `mutation DetachColourPhoto($productId: ID!, $variantMedia: [ProductVariantDetachMediaInput!]!) {
+            productVariantDetachMedia(productId: $productId, variantMedia: $variantMedia) { userErrors { field message } }
+          }`,
+          { productId: id, variantMedia: loose },
+        );
+        const photoError = firstError(freed.productVariantDetachMedia.userErrors);
+        if (photoError) warnings.push(`a colour may still show its old photo: ${photoError}`);
+      }
+    }
     if (detailsError) warnings.push(`the colours, size chart and “Only … left” weren’t saved: ${detailsError}`);
 
     if (!before || before.published !== input.published) {

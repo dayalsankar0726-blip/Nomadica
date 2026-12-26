@@ -45,6 +45,7 @@ async function withColourOptions(items: WishItem[]): Promise<WishItem[]> {
     handle: node.handle,
     collections: node.collections?.edges?.map((e: any) => e.node.title) || [],
     variants: node.variants,
+    detailsField: node.detailsField,
   }));
   if (all.length === 0) return items;
   const grouped = groupProducts(all, mockupRes?.mockups || {});

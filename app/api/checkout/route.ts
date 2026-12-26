@@ -15,18 +15,20 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { CartError, loadServerCart, type ServerCart } from '@/lib/checkout/serverCart';
 import { CheckoutError, readShipping, verifySignature } from '@/lib/checkout/validation';
-import { confirmOrderTotal, createShopifyOrder, recordDevOrder } from '@/lib/checkout/orders';
+import { confirmOrderTotal, confirmStock, createShopifyOrder, recordDevOrder } from '@/lib/checkout/orders';
 import { fulfillPaidOrder, getRazorpay, orderNotes, PaymentNeedsReviewError } from '@/lib/checkout/razorpay';
 import { LockBusyError } from '@/lib/checkout/lock';
 import { getSiteInfo } from '@/lib/settings/server';
 import { demoPreviewEnabled } from '@/lib/devMocks';
 
 /**
- * A product taken off the website can't be ordered, even from an old bag. Only checked before
+ * A product taken off the website, a sold-out size, or more than the "Only 3 left" number can't
+ * be ordered, even from an old bag. Only checked before
  * paying: an order that is already paid for always goes through.
  */
-function refuseOffSale({ offSale }: ServerCart) {
+function refuseUnavailable({ offSale, problems }: ServerCart) {
   if (offSale?.length) throw new CheckoutError(`${offSale.join(', ')} ${offSale.length === 1 ? 'is' : 'are'} no longer available. Please remove ${offSale.length === 1 ? 'it' : 'them'} from your bag.`);
+  if (problems?.length) throw new CheckoutError(problems.join(' '));
 }
 
 export async function POST(request: NextRequest) {
@@ -41,9 +43,10 @@ export async function POST(request: NextRequest) {
     if (action === 'create') {
       const shipping = readShipping(body);
       const cart = await loadServerCart(body.cartId);
-      refuseOffSale(cart);
+      refuseUnavailable(cart);
       const { client, keyId } = getRazorpay();
       // Shopify must agree on the total (including discounts) before we charge it.
+      await confirmStock(cart);
       await confirmOrderTotal(cart);
       const razorpayOrder = await client.orders.create({
         amount: cart.totalMinor,
@@ -84,7 +87,8 @@ export async function POST(request: NextRequest) {
       }
       const shipping = readShipping(body);
       const cart = await loadServerCart(body.cartId);
-      refuseOffSale(cart);
+      refuseUnavailable(cart);
+      await confirmStock(cart);
       await confirmOrderTotal(cart);
       const order =
         (await createShopifyOrder(cart, shipping, { paid: false })) ??

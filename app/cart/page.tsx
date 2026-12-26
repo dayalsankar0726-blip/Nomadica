@@ -1,5 +1,7 @@
 // app/cart/page.tsx
 "use client";
+import type { LineLimit } from "@/lib/checkout/bagLimits";
+import { limitedText } from "@/lib/products/details";
 import { useState, useEffect, useCallback } from "react";
 import { compareAtPrice, formatINR } from "@/lib/pricing";
 import Link from "next/link";
@@ -26,6 +28,8 @@ const MAX_QTY_PER_LINE = 10;
 
 type CartLine = {
   id: string;
+  /** Sold out, or the "Only 3 left" number (from the server). */
+  limit?: LineLimit;
   quantity: number;
   merchandise: {
     id: string;
@@ -39,6 +43,9 @@ type CartLine = {
   };
 };
 
+const limitText = (line: CartLine): string =>
+  line.limit?.soldOut ? "Sold out. Please remove it." : line.limit?.left ? `${limitedText(line.limit.left)}${line.quantity > (line.limit.max ?? 0) ? ". Please lower the quantity." : ""}` : "";
+
 type Notice =
   | { kind: "removed"; title: string; merchandiseId: string; quantity: number }
   | { kind: "wishlist"; title: string }
@@ -46,7 +53,8 @@ type Notice =
 
 const lineMax = (line: CartLine) => {
   const stock = line.merchandise?.quantityAvailable;
-  return typeof stock === "number" && stock > 0 ? Math.min(stock, MAX_QTY_PER_LINE) : MAX_QTY_PER_LINE;
+  if (line.limit?.soldOut) return 0;
+  return Math.min(typeof stock === "number" && stock > 0 ? stock : MAX_QTY_PER_LINE, line.limit?.max ?? MAX_QTY_PER_LINE, MAX_QTY_PER_LINE);
 };
 
 /** "Size: M · Colour: Black" from the variant's options; nothing for one-variant products. */
@@ -67,6 +75,9 @@ function productHref(line: CartLine): string | null {
 
 type CartData = { id: string; lines: { edges: Array<{ node: CartLine }> } };
 
+const withLimits = (cart: CartData | null, limits: Record<string, LineLimit> = {}): CartData | null =>
+  cart && { ...cart, lines: { edges: cart.lines.edges.map(({ node }) => ({ node: { ...node, limit: limits[node.id] } })) } };
+
 function withQuantity(cart: CartData | null, lineId: string, quantity: number): CartData | null {
   if (!cart) return cart;
   const edges = cart.lines.edges
@@ -78,7 +89,7 @@ function withQuantity(cart: CartData | null, lineId: string, quantity: number): 
 const cartIdOf = () => (typeof window !== "undefined" ? localStorage.getItem("nomadica_cart_id") : null);
 
 /** The saved cart and its server price summary, or null when there is no cart yet. */
-async function readCart(): Promise<{ cart: CartData | null; pricing: CartPricing | null } | null> {
+async function readCart(): Promise<{ cart: CartData | null; pricing: CartPricing | null; limits?: Record<string, LineLimit> } | null> {
   const cartId = cartIdOf();
   if (!cartId) return null;
   const res = await api.cart.get(cartId);
@@ -110,7 +121,7 @@ export default function CartPage() {
     () =>
       readCart()
         .then((data) => {
-          setCart(data?.cart ?? null);
+          setCart(withLimits(data?.cart ?? null, data?.limits));
           setPricing(data?.pricing ?? null);
           setLoadError(false);
         })
@@ -562,7 +573,10 @@ export default function CartPage() {
                           {!busy && typeof stock === "number" && stock > 0 && stock <= 5 && (
                             <span style={{ fontFamily: BODY, fontSize: "0.8rem", fontWeight: 600, color: "#9A3412" }}>Only {stock} left</span>
                           )}
-                          {!busy && line.quantity >= max && !(typeof stock === "number" && stock <= 5) && (
+                          {!busy && limitText(line) && (
+                            <span style={{ fontFamily: BODY, fontSize: "0.8rem", fontWeight: 600, color: "#9A3412" }}>{limitText(line)}</span>
+                          )}
+                          {!busy && !limitText(line) && line.quantity >= max && !(typeof stock === "number" && stock <= 5) && (
                             <span style={{ fontFamily: BODY, fontSize: "0.8rem", color: MUTED }}>Maximum {max} per order</span>
                           )}
                         </div>

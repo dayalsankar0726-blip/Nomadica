@@ -6,6 +6,7 @@ import { cookies } from 'next/headers';
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 import { sampleFlatProducts, sampleProductNodes } from '@/lib/content/demo-catalog';
+import { bagLimits, type BagItem } from '@/lib/checkout/bagLimits';
 import { productVisibility } from '@/lib/shopify/visibility';
 
 import { POLICY } from '@/lib/site';
@@ -58,6 +59,8 @@ export interface ServerCart {
   isMock: boolean;
   /** Products the store has since taken off the website: a new order can't be started with them. */
   offSale?: string[];
+  /** Sold-out sizes and too many of a limited colour, in words for the customer. Checked before paying. */
+  problems?: string[];
   /** The free-shipping amount this cart was priced with. */
   freeShippingThreshold?: number;
 }
@@ -81,6 +84,7 @@ export interface ShopifyCart {
   lines?: {
     edges?: Array<{
       node: {
+        id?: string;
         quantity: number;
         merchandise?: {
           id?: string;
@@ -197,6 +201,19 @@ export function serverCartFromShopify(cart: ShopifyCart, rules: ShippingRules = 
   return buildServerCart(cart.id, lines, currency, false, { codes, amount: discountMinor / 100 }, rules);
 }
 
+/** A Shopify cart's lines, for bagLimits. */
+export const bagItems = (cart: ShopifyCart): BagItem[] =>
+  (cart.lines?.edges ?? []).map(({ node }, i) => ({ id: node.id ?? String(i), quantity: node.quantity, variant: node.merchandise, product: node.merchandise?.product }));
+
+/** The same for a sample cart: its cookie only has variant ids, the rest comes from the sample products. */
+export function sampleBagItems(lines: { id: string; quantity: number; variantId: string }[]): BagItem[] {
+  const nodes = sampleProductNodes();
+  return lines.map(({ id, quantity, variantId }) => {
+    const product = nodes.find((n) => n.variants.edges.some((v) => v.node.id === variantId));
+    return { id, quantity, product, variant: product?.variants.edges.find((v) => v.node.id === variantId)?.node };
+  });
+}
+
 function storefront() {
   const shopUrl = process.env.SHOPIFY_APP_URL;
   const storefrontToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
@@ -229,7 +246,7 @@ export async function loadServerCart(cartId: unknown): Promise<ServerCart> {
   const cart = serverCartFromShopify(data.cart, await savedShippingRules());
   const { shown } = await productVisibility();
   const products = ((data.cart as ShopifyCart).lines?.edges ?? []).map((e) => e.node.merchandise?.product);
-  return { ...cart, offSale: products.filter((p) => p && !shown(p)).map((p) => p?.title || 'A product') };
+  return { ...cart, problems: bagLimits(bagItems(data.cart)).problems, offSale: products.filter((p) => p && !shown(p)).map((p) => p?.title || 'A product') };
 }
 
 /**
@@ -305,5 +322,5 @@ async function loadMockCart(cartId: string): Promise<ServerCart> {
     .map((l) => nodes.find((n) => n.variants.edges.some((v) => v.node.id === l.variantId)))
     .filter((n) => n && !shown(n))
     .map((n) => n!.title);
-  return { ...buildServerCart(cartId, lines, 'INR', true, discount, await savedShippingRules()), offSale };
+  return { ...buildServerCart(cartId, lines, 'INR', true, discount, await savedShippingRules()), offSale, problems: bagLimits(sampleBagItems(lines.map((l, i) => ({ ...l, id: String(i) })))).problems };
 }

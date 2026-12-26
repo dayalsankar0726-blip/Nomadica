@@ -30,6 +30,11 @@ export function ShopSelection({ slug, title, path, isShopAll, products, more, se
   const [pending, start] = useTransition();
   // Order doesn't matter here, so ticking a product off and on again isn't a change.
   const guard = useEditorGuard([...selected].sort());
+  // Drafts and hidden products can stay selected, but customers don't see them.
+  const live = new Set(products.filter((p) => p.live).map((p) => p.id));
+  const listed = new Set(products.map((p) => p.id));
+  const shownCount = selected.filter((id) => live.has(id) || (more && !listed.has(id))).length;
+  const unseen = selected.length - shownCount;
   const count = `${selected.length} product${selected.length === 1 ? "" : "s"}`;
 
   const save = (e: React.FormEvent) => {
@@ -41,7 +46,7 @@ export function ShopSelection({ slug, title, path, isShopAll, products, more, se
         if (!r.ok) return setNotice({ kind: "error", text: r.error });
         guard.markSaved([...selected].sort());
         setChosen(true);
-        setNotice({ kind: "success", text: `Saved. The ${title} page now shows ${count}.` });
+        setNotice({ kind: "success", text: `Saved. The ${title} page now shows ${shownCount} product${shownCount === 1 ? "" : "s"}.${unseen ? ` ${unseen} more ${unseen === 1 ? "is" : "are"} selected but not published, so customers don’t see ${unseen === 1 ? "it" : "them"}.` : ""}` });
         router.refresh();
       } catch {
         setNotice({ kind: "error", text: "Couldn’t reach the server. Check your connection and try again." });

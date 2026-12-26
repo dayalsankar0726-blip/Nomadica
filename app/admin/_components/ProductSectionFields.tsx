@@ -123,7 +123,10 @@ export function ProductPicker({ ids, spots, onChange }: { ids: string[]; spots: 
     [next[i], next[i + by]] = [next[i + by], next[i]];
     onChange(next);
   };
-  const problem = spotsProblem("product_row", { source: "picked", spots, productIds: ids });
+  // Deleted, draft or hidden products leave a gap on the website, so their spots don't count as filled.
+  const gaps = products ? ids.filter((id) => { const p = products.find((x) => x.id === id); return p ? !p.live : !more; }).length : 0;
+  const problem = spotsProblem("product_row", { source: "picked", spots, productIds: ids })
+    ?? (gaps ? `${gaps} selected product${gaps === 1 ? " is" : "s are"} hidden or deleted, so customers see ${ids.length - gaps} of ${spots}. Replace ${gaps === 1 ? "it" : "them"}.` : null);
 
   return (
     <Stack spacing={2.5}>
@@ -146,7 +149,7 @@ export function ProductPicker({ ids, spots, onChange }: { ids: string[]; spots: 
               );
             }
             const p = products?.find((x) => x.id === id);
-            const name = p?.title ?? (products ? "Product not found" : "Loading…");
+            const name = p?.title ?? (products ? (more ? "Not in this list" : "Product not found") : "Loading…");
             return (
               <Box component="li" key={id} sx={{ border: "1px solid", borderColor: i >= spots ? "#B3261E" : "#EFE7DD", borderRadius: 2.5, p: 1, bgcolor: "#fff", minWidth: 0 }}>
                 <Box sx={{ position: "relative", width: "100%", aspectRatio: "1", borderRadius: 2, overflow: "hidden", bgcolor: "#F3EFE9" }}>
@@ -155,7 +158,7 @@ export function ProductPicker({ ids, spots, onChange }: { ids: string[]; spots: 
                   <Box sx={{ position: "absolute", top: 6, left: 6, minWidth: 22, height: 22, borderRadius: 999, bgcolor: "#241A13", color: "#fff", fontSize: 12, fontWeight: 700, display: "grid", placeItems: "center" }}>{i + 1}</Box>
                 </Box>
                 <Typography sx={{ fontWeight: 600, fontSize: 13, mt: 0.75, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={name}>{name}</Typography>
-                {products && !p?.live && <Typography sx={{ fontSize: 11.5, color: "#B3261E" }}>{p ? "Hidden: replace it" : "Remove it"}</Typography>}
+                {products && !p?.live && (p || !more) && <Typography sx={{ fontSize: 11.5, color: "#B3261E" }}>{p ? "Hidden: replace it" : "Remove it"}</Typography>}
                 <Stack direction="row" sx={{ justifyContent: "space-between", mx: -0.5 }}>
                   <Tooltip title="Move earlier"><span><IconButton size="small" aria-label={`Move ${name} earlier`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowLeft size={16} /></IconButton></span></Tooltip>
                   <Tooltip title="Move later"><span><IconButton size="small" aria-label={`Move ${name} later`} disabled={i === ids.length - 1} onClick={() => move(i, 1)}><ArrowRight size={16} /></IconButton></span></Tooltip>
