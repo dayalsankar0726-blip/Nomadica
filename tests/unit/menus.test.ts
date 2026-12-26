@@ -7,7 +7,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined })
 vi.mock("@/lib/shopify/admin", () => ({ getAdminClient: () => (connected ? { request } : null) }));
 
 const {
-  toSiteHref, mapShopifyPath, getSiteMenus, writeSiteMenus, SITE_MENUS_SCHEMA, friendlyShopifyError,
+  toSiteHref, mapShopifyPath, getSiteMenus, writeFooter, FOOTER_SCHEMA, friendlyShopifyError,
 } = await import("@/lib/shopify/menus");
 const { DEFAULT_MENUS } = await import("@/lib/content/default-menus");
 
@@ -57,7 +57,7 @@ describe("toSiteHref: Shopify links become links on this site", () => {
 });
 
 describe("getSiteMenus", () => {
-  it("reads the header and footer from Shopify", async () => {
+  it("reads the footer from Shopify; the header is always the fixed one", async () => {
     request.mockResolvedValue(menusResponse([
       { id: "1", handle: "main-menu", title: "Main menu", items: [
         item("HOME", `https://${SHOP}/`),
@@ -70,10 +70,8 @@ describe("getSiteMenus", () => {
       ] },
     ]));
     const menus = await getSiteMenus();
-    expect(menus.header).toEqual([
-      { title: "HOME", url: "/", items: [] },
-      { title: "SHOP", url: "/shop", items: [{ title: "Beach", url: "/collections/beach-vibes", items: [] }] },
-    ]);
+    expect(menus.header).toEqual(DEFAULT_MENUS.header);
+    expect(menus.header.map((i) => i.title)).toEqual(["HOME", "SHOP", "JOURNAL", "INSPIRATION", "ABOUT"]);
     expect(menus.footer).toEqual([
       { title: "Help", url: "/support", items: [{ title: "FAQ", url: "/support/faq", items: [] }] },
       { title: "More", url: "/journal", items: [{ title: "Journal", url: "/journal", items: [] }] },
@@ -98,28 +96,29 @@ describe("getSiteMenus", () => {
   });
 });
 
-describe("writeSiteMenus", () => {
-  it("updates existing menus and creates missing ones with HTTP links", async () => {
+describe("writeFooter", () => {
+  const footer = [{ title: "Help", url: "/support/faq", items: [{ title: "FAQ", url: "/support/faq", items: [] }] }];
+  it("updates the footer menu, or creates it, and never touches the header menu", async () => {
+    const main = { id: "gid://shopify/Menu/1", handle: "main-menu", title: "Main menu", items: [] };
     request
-      .mockResolvedValueOnce(menusResponse([{ id: "gid://shopify/Menu/1", handle: "main-menu", title: "Main menu", items: [] }]))
-      .mockResolvedValueOnce({ menuUpdate: { userErrors: [] } })
-      .mockResolvedValueOnce({ menuCreate: { userErrors: [] } });
-    await writeSiteMenus({
-      header: [{ title: "SHOP", url: "/shop", items: [{ title: "All", url: "/shop", items: [] }] }],
-      footer: [{ title: "Help", url: "/support/faq", items: [{ title: "FAQ", url: "/support/faq", items: [] }] }],
-    });
-    const [, update] = request.mock.calls[1];
-    expect(update).toMatchObject({ id: "gid://shopify/Menu/1", handle: "main-menu", items: [{ title: "SHOP", type: "HTTP", url: "/shop", items: [{ title: "All", type: "HTTP", url: "/shop" }] }] });
-    const [query, create] = request.mock.calls[2];
-    expect(query).toContain("menuCreate");
-    expect(create).toMatchObject({ handle: "footer", title: "Footer menu" });
+      .mockResolvedValueOnce(menusResponse([main, { id: "gid://shopify/Menu/2", handle: "footer", title: "Footer", items: [] }]))
+      .mockResolvedValueOnce({ menuUpdate: { userErrors: [] } });
+    await writeFooter(footer);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1][1]).toMatchObject({ id: "gid://shopify/Menu/2", handle: "footer", items: [{ title: "Help", type: "HTTP", items: [{ title: "FAQ", type: "HTTP", url: "/support/faq" }] }] });
+
+    request.mockReset();
+    request.mockResolvedValueOnce(menusResponse([main])).mockResolvedValueOnce({ menuCreate: { userErrors: [] } });
+    await writeFooter(footer);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1][0]).toContain("menuCreate");
+    expect(request.mock.calls[1][1]).toMatchObject({ handle: "footer", title: "Footer menu" });
   });
 
-  it("keeps menus in memory (never Shopify) in development without the Shopify keys", async () => {
+  it("keeps the footer in memory (never Shopify) in development without the Shopify keys", async () => {
     connected = false;
-    const menus = { header: [{ title: "ONLY", url: "/shop", items: [] }], footer: DEFAULT_MENUS.footer };
-    await writeSiteMenus(menus);
-    expect(await getSiteMenus()).toEqual(menus);
+    await writeFooter(footer);
+    expect(await getSiteMenus()).toEqual({ header: DEFAULT_MENUS.header, footer });
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -129,28 +128,26 @@ describe("writeSiteMenus", () => {
   });
 });
 
-describe("SITE_MENUS_SCHEMA", () => {
-  const good = {
-    header: [{ title: "SHOP", url: "/shop", items: [{ title: "All", url: "/shop" }] }],
-    footer: [{ title: "Help", items: [{ title: "FAQ", url: "/support/faq" }] }],
-  };
+describe("FOOTER_SCHEMA", () => {
+  const faq = { title: "FAQ", url: "/support/faq" };
+  const column = (items: unknown[], title = "Help") => ({ title, items });
 
-  it("accepts a valid menu and gives footer columns their first link", () => {
-    const parsed = SITE_MENUS_SCHEMA.parse(good);
-    expect(parsed.footer[0].url).toBe("/support/faq");
-    expect(parsed.header[0].items[0].items).toEqual([]);
+  it("accepts valid columns and gives each its first link", () => {
+    const [first] = FOOTER_SCHEMA.parse([column([faq])]);
+    expect(first.url).toBe("/support/faq");
+    expect(first.items[0].items).toEqual([]);
   });
 
   it.each([
-    ["an empty label", { ...good, header: [{ title: " ", url: "/shop", items: [] }] }],
-    ["a label over 60 characters", { ...good, header: [{ title: "x".repeat(61), url: "/shop", items: [] }] }],
-    ["an unsafe link", { ...good, header: [{ title: "Bad", url: "javascript:alert(1)", items: [] }] }],
-    ["a protocol-relative link", { ...good, header: [{ title: "Bad", url: "//evil.example", items: [] }] }],
-    ["more than 12 header links", { ...good, header: Array.from({ length: 13 }, () => ({ title: "A", url: "/", items: [] })) }],
-    ["more than 12 dropdown links", { ...good, header: [{ title: "A", url: "/", items: Array.from({ length: 13 }, () => ({ title: "B", url: "/" })) }] }],
-    ["an empty footer column", { ...good, footer: [{ title: "Help", items: [] }] }],
-    ["no header links", { ...good, header: [] }],
+    ["an empty label", [column([{ ...faq, title: " " }])]],
+    ["a label over 60 characters", [column([faq], "x".repeat(61))]],
+    ["an unsafe link", [column([{ title: "Bad", url: "javascript:alert(1)" }])]],
+    ["a protocol-relative link", [column([{ title: "Bad", url: "//evil.example" }])]],
+    ["more than 12 columns", Array.from({ length: 13 }, () => column([faq]))],
+    ["more than 12 links in a column", [column(Array.from({ length: 13 }, () => faq))]],
+    ["an empty column", [column([])]],
+    ["no columns", []],
   ])("refuses %s", (_, input) => {
-    expect(SITE_MENUS_SCHEMA.safeParse(input).success).toBe(false);
+    expect(FOOTER_SCHEMA.safeParse(input).success).toBe(false);
   });
 });

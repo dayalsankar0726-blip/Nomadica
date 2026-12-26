@@ -13,10 +13,10 @@ const GROUPS: { title: string; topics: Topic[] }[] = [
   {
     title: "What this dashboard controls",
     topics: [
-      { q: "What can I change on the website from here?", a: <>Products, stock and collections; the home page; Journal articles; Inspiration videos; the About, help and policy pages; menus; logos, banners and the announcement bar; shipping, returns, contact details and cash on delivery. The <A href="/admin">Dashboard</A> shows what is on now.</> },
+      { q: "What can I change on the website from here?", a: <>Products, stock and collections; the home page; Journal articles; Inspiration videos; the About, help and policy pages; footer links; logos, banners and the announcement bar; shipping, returns, contact details and cash on delivery. The <A href="/admin">Dashboard</A> shows what is on now.</> },
       { q: "What is still done somewhere else?", a: <>Shipping, refunding and cancelling orders, and discount codes, are done in Shopify Admin. Colours, fonts, the checkout steps and the online payment setup are part of the website&apos;s code, so ask your developer.</> },
       { q: "When do customers see my changes?", a: <>Straight after you press <b>Save</b> or <b>Publish</b>. If the page was already open, refresh it.</> },
-      { q: "Who can change what?", a: <>Editors can change products, stock, pages, menus, logos and banners. Only owners can change <A href="/admin/website-details">Website details</A> (shipping, returns, payments, contact) and the policy pages, delete things, and add or remove people.</> },
+      { q: "Who can change what?", a: <>Editors can change products, stock, pages, footer links, logos and banners. Only owners can change <A href="/admin/website-details">Website details</A> (shipping, returns, payments, contact) and the policy pages, delete things, and add or remove people.</> },
     ],
   },
   {
@@ -63,7 +63,7 @@ const GROUPS: { title: string; topics: Topic[] }[] = [
       { q: "How do I change the logo or the picture at the top of a page?", a: <>Go to <A href="/admin/appearance">Logo &amp; banners</A>, open the page you want, upload a picture or change the text, then press <b>Save</b>. <b>Use original</b> puts the first picture back.</> },
       { q: "How do I change the text under the footer logo or the badges on product pages?", a: <>In <A href="/admin/appearance">Logo &amp; banners</A>, under <b>Footer &amp; product page texts</b>. Empty a box to hide that text.</> },
       { q: "How do I show an offer at the top of the website?", a: <>In <A href="/admin/appearance">Logo &amp; banners</A>, switch on <b>Show the announcement bar</b>, write your message, add a link if you want one, and press <b>Save</b>.</> },
-      { q: "How do I change the header menu or footer links?", a: <>Go to <A href="/admin/menus">Menus</A>, change the names or links, then press <b>Save menus</b>.</> },
+      { q: "How do I change the footer links?", a: <>Go to <A href="/admin/settings/footer-links">Settings → Footer links</A>, change the names or links, then press <b>Save footer links</b>. The header menu (Home, Shop, Journal, Inspiration, About) is fixed.</> },
       { q: "How do I change the FAQ, shipping, return or privacy pages?", a: <>Go to <A href="/admin/pages">Help &amp; policy pages</A>, open the page, edit the text and press <b>Save</b>. Only an owner can change the policy pages.</> },
       { q: "How do I change the shipping fee, return days or contact details?", a: <>Go to <A href="/admin/website-details">Website details</A>. A change there shows on every page that mentions it. Only an owner can do this.</> },
       { q: "How do I stop cash on delivery?", a: <>In <A href="/admin/website-details">Website details</A>, switch off <b>Offer cash on delivery</b> and save. Only an owner can do this.</> },

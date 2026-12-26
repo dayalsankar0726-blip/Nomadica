@@ -1,8 +1,8 @@
 // lib/content/default-menus.ts
 //
-// The website's built-in header menu and footer links. Shown whenever the menus saved from the
-// dashboard (Shopify Navigation: "main-menu" and "footer") can't be used: Shopify isn't
-// connected, the menu doesn't exist yet, or Shopify can't be reached. Client-safe.
+// The website's header menu, which is fixed, and its built-in footer links. The footer shows these
+// whenever the one saved from the dashboard (Shopify Navigation: "footer") can't be used: Shopify
+// isn't connected, the menu doesn't exist yet, or Shopify can't be reached. Client-safe.
 
 /** One link in a menu. In the header, `items` is a dropdown; in the footer, a column's links. */
 export type SiteMenuItem = { title: string; url: string; items: SiteMenuItem[] };

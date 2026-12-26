@@ -1,16 +1,16 @@
 // lib/shopify/menus.ts
 //
-// The header menu and footer links, kept in Shopify's own Navigation menus so the dashboard
-// (and Shopify admin > Online Store > Navigation) controls them. Server only.
-//
-//  - "main-menu": the header. Top items; an item with links under it is a dropdown.
-//  - "footer":    the footer. Top items are column titles; the links under them are the column.
+// The website's menus. The header is fixed in code (DEFAULT_HEADER_MENU: Home, Shop, Journal,
+// Inspiration, About), so nobody can break it by accident. The footer links are kept in
+// Shopify's own Navigation menu "footer", so the dashboard (Settings → Footer links) and Shopify
+// admin > Online Store > Navigation control them: top items are column titles, the links under
+// them are the column. Server only.
 //
 // Where they live, exactly like the Website details (lib/settings/server.ts):
 //  - With the Shopify Admin keys: in Shopify. Reads are cached under MENUS_TAG; saving expires it.
 //  - On a developer's computer without the keys (`next dev`): in this server's memory, shared by
 //    the demo dashboard and the website, so a demo edit shows on the site straight away.
-//  - Otherwise, or if Shopify can't be reached / the menu isn't set up: the built-in menus.
+//  - Otherwise, or if Shopify can't be reached / the menu isn't set up: the built-in footer.
 import { cache } from 'react';
 import { z } from 'zod';
 import { getAdminClient } from '@/lib/shopify/admin';
@@ -22,10 +22,9 @@ import { DEFAULT_MENUS, MENU_LIMITS, type SiteMenuItem, type SiteMenus } from '@
 export type { SiteMenuItem, SiteMenus } from '@/lib/content/default-menus';
 
 export const MENUS_TAG = 'content:menus';
-export const HEADER_HANDLE = 'main-menu';
 export const FOOTER_HANDLE = 'footer';
 
-const g = globalThis as unknown as { __nomadicaDemoMenus?: SiteMenus };
+const g = globalThis as unknown as { __nomadicaDemoFooter?: SiteMenuItem[] };
 
 /** Development without Shopify Admin keys: menus live in memory. */
 export function menusInMemory(): boolean {
@@ -156,23 +155,6 @@ export function convertMenuItems(items: ShopifyMenuItem[] | undefined, ownHosts:
   return out;
 }
 
-/** Shopify's starter "Main menu" (Home, Catalog, Contact) that every new store has. */
-function isShopifyStarterHeader(items: SiteMenuItem[]): boolean {
-  const titles = items.map((i) => i.title.toLowerCase());
-  return items.every((i) => i.items.length === 0) && titles.join('|') === 'home|catalog|contact';
-}
-
-/**
- * The header from Shopify's "main-menu", or null to use the built-in one (menu missing, empty,
- * or still Shopify's untouched starter menu).
- */
-export function headerFromShopify(menu: ShopifyMenu | undefined, ownHosts: string[]): SiteMenuItem[] | null {
-  if (!menu) return null;
-  const items = convertMenuItems(menu.items, ownHosts);
-  if (!items.length || isShopifyStarterHeader(items)) return null;
-  return items;
-}
-
 /**
  * The footer columns from Shopify's "footer", or null to use the built-in ones. Columns are top
  * items with links under them; loose top-level links are gathered into a "More" column. A menu
@@ -187,9 +169,10 @@ export function footerFromShopify(menu: ShopifyMenu | undefined, ownHosts: strin
   return loose.length ? [...columns, { title: 'More', url: loose[0].url, items: loose }] : columns;
 }
 
-async function readFromShopify(options: { fresh: boolean }): Promise<{ menus: SiteMenus; found: { header: boolean; footer: boolean } } | null> {
+/** The saved footer, or null when the menu isn't set up; undefined when Shopify isn't connected. */
+async function readFromShopify(options: { fresh: boolean }): Promise<SiteMenuItem[] | null | undefined> {
   const client = getAdminClient();
-  if (!client) return null;
+  if (!client) return undefined;
   const data = await client.request<MenusResult>(
     READ,
     {},
@@ -197,27 +180,23 @@ async function readFromShopify(options: { fresh: boolean }): Promise<{ menus: Si
     options.fresh ? { cache: 'no-store' } : { next: { tags: [MENUS_TAG], revalidate: 3600 } },
   );
   const ownHosts = [data?.shop?.myshopifyDomain, data?.shop?.primaryDomain?.host].filter((h): h is string => Boolean(h));
-  const nodes = data?.menus?.nodes ?? [];
-  const header = headerFromShopify(nodes.find((m) => m.handle === HEADER_HANDLE), ownHosts);
-  const footer = footerFromShopify(nodes.find((m) => m.handle === FOOTER_HANDLE), ownHosts);
-  return {
-    menus: { header: header ?? DEFAULT_MENUS.header, footer: footer ?? DEFAULT_MENUS.footer },
-    found: { header: !!header, footer: !!footer },
-  };
+  return footerFromShopify((data?.menus?.nodes ?? []).find((m) => m.handle === FOOTER_HANDLE), ownHosts);
 }
 
-/** The menus the website shows. Never throws: any problem means the built-in menus. */
+/** The menus the website shows. Never throws: any problem means the built-in footer. */
 export const getSiteMenus = cache(async (): Promise<SiteMenus> => {
-  if (menusInMemory()) return g.__nomadicaDemoMenus ?? DEFAULT_MENUS;
+  const header = DEFAULT_MENUS.header;
+  if (menusInMemory()) return { header, footer: g.__nomadicaDemoFooter ?? DEFAULT_MENUS.footer };
   try {
-    return (await readFromShopify({ fresh: false }))?.menus ?? DEFAULT_MENUS;
+    return { header, footer: (await readFromShopify({ fresh: false })) ?? DEFAULT_MENUS.footer };
   } catch (err) {
-    console.error('Failed to load the menus from Shopify; using the built-in menus:', err);
+    console.error('Failed to load the footer links from Shopify; using the built-in ones:', err);
     return DEFAULT_MENUS;
   }
 });
 
-export type AdminMenus = SiteMenus & {
+export type AdminFooter = {
+  footer: SiteMenuItem[];
   /** Where the dashboard's copy came from, so it can explain what the site shows today. */
   source: 'demo' | 'shopify' | 'built-in';
   /** Set when Shopify couldn't be read. */
@@ -225,14 +204,13 @@ export type AdminMenus = SiteMenus & {
 };
 
 /** What the dashboard edits: in demo mode always the in-memory copy, never the real store. */
-export async function getSiteMenusForAdmin(): Promise<AdminMenus> {
-  if (menusInMemory() || (await isDemo())) return { ...(g.__nomadicaDemoMenus ?? DEFAULT_MENUS), source: 'demo' };
+export async function getFooterForAdmin(): Promise<AdminFooter> {
+  if (menusInMemory() || (await isDemo())) return { footer: g.__nomadicaDemoFooter ?? DEFAULT_MENUS.footer, source: 'demo' };
   try {
-    const read = await readFromShopify({ fresh: true });
-    if (!read) return { ...DEFAULT_MENUS, source: 'built-in' };
-    return { ...read.menus, source: read.found.header || read.found.footer ? 'shopify' : 'built-in' };
+    const footer = await readFromShopify({ fresh: true });
+    return footer ? { footer, source: 'shopify' } : { footer: DEFAULT_MENUS.footer, source: 'built-in' };
   } catch (err) {
-    return { ...DEFAULT_MENUS, source: 'built-in', error: friendlyShopifyError(err) };
+    return { footer: DEFAULT_MENUS.footer, source: 'built-in', error: friendlyShopifyError(err) };
   }
 }
 
@@ -254,12 +232,6 @@ const tooMany = (what: string) => `Use at most ${MENU_LIMITS.items} ${what}.`;
 
 const subLink = z.object({ title, url: href, items: z.array(z.never()).max(0).optional().default([]) });
 
-const headerItem = z.object({
-  title,
-  url: href,
-  items: z.array(subLink).max(MENU_LIMITS.items, tooMany('links in one dropdown')).default([]),
-});
-
 const footerColumn = z
   .object({
     title,
@@ -269,10 +241,10 @@ const footerColumn = z
   // A column has no link of its own on the site; Shopify needs one, so it borrows its first link.
   .transform((c) => ({ title: c.title, url: c.items[0].url, items: c.items }));
 
-export const SITE_MENUS_SCHEMA = z.object({
-  header: z.array(headerItem).min(1, 'Add at least one link to the header menu.').max(MENU_LIMITS.items, tooMany('header links')),
-  footer: z.array(footerColumn).min(1, 'Add at least one footer column.').max(MENU_LIMITS.items, tooMany('footer columns')),
-});
+export const FOOTER_SCHEMA = z
+  .array(footerColumn)
+  .min(1, 'Add at least one footer column.')
+  .max(MENU_LIMITS.items, tooMany('footer columns'));
 
 /** A plain-English reason a Shopify request failed, for the dashboard. */
 export function friendlyShopifyError(err: unknown): string {
@@ -284,7 +256,7 @@ export function friendlyShopifyError(err: unknown): string {
     return 'Could not reach Shopify. Check the connection and try again.';
   }
   // Shopify checked the menu and said no (its own wording, e.g. a link it won't accept).
-  return `Shopify didn't accept the menus: ${msg}`;
+  return `Shopify didn't accept the links: ${msg}`;
 }
 
 type MenuInput = { title: string; type: 'HTTP'; url: string; items: MenuInput[] };
@@ -327,17 +299,15 @@ async function saveMenu(handle: string, menuTitle: string, items: SiteMenuItem[]
   if (errors.length) throw new Error(errors.map((e) => e.message).join('; '));
 }
 
-/** Saves already-checked menus. The caller checks the admin and expires MENUS_TAG. */
-export async function writeSiteMenus(menus: SiteMenus): Promise<void> {
+/** Saves already-checked footer columns. The caller checks the admin and expires MENUS_TAG. */
+export async function writeFooter(footer: SiteMenuItem[]): Promise<void> {
   // Demo mode never writes to the real store, even when the Shopify keys are set.
   if (menusInMemory() || (await isDemo())) {
-    g.__nomadicaDemoMenus = structuredClone(menus);
+    g.__nomadicaDemoFooter = structuredClone(footer);
     return;
   }
   const client = getAdminClient();
   if (!client) throw new Error('Shopify is not connected');
   const data = await client.request<MenusResult>(READ, {}, 'admin', { cache: 'no-store' });
-  const nodes = data?.menus?.nodes ?? [];
-  await saveMenu(HEADER_HANDLE, 'Main menu', menus.header, nodes.find((m) => m.handle === HEADER_HANDLE));
-  await saveMenu(FOOTER_HANDLE, 'Footer menu', menus.footer, nodes.find((m) => m.handle === FOOTER_HANDLE));
+  await saveMenu(FOOTER_HANDLE, 'Footer menu', footer, (data?.menus?.nodes ?? []).find((m) => m.handle === FOOTER_HANDLE));
 }

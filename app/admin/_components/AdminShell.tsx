@@ -8,7 +8,7 @@ import {
   Alert, Avatar, Box, Button, Chip, Divider, Drawer, IconButton, InputBase, ListItemIcon, Menu, MenuItem, Stack, Typography,
 } from "@mui/material";
 import {
-  Boxes, Building2, CalendarDays, CircleHelp, Clapperboard, ExternalLink, FileText, Image as ImageIcon, KeyRound, ListTree, LayoutDashboard, LayoutGrid, LogOut, Menu as MenuIcon, Newspaper, Package,
+  Boxes, Building2, CalendarDays, CircleHelp, Clapperboard, ExternalLink, FileText, Image as ImageIcon, KeyRound, LayoutDashboard, LayoutGrid, LogOut, Menu as MenuIcon, Newspaper, Package,
   PanelsTopLeft, ReceiptText, Ruler, Search, Settings, ShoppingBag, Sparkles, Star, TrendingUp, UserRound, Users,
 } from "lucide-react";
 import { signOut } from "../actions";
@@ -70,7 +70,6 @@ function navGroups(isOwner: boolean): NavGroup[] {
       title: "Website settings",
       items: [
         { href: "/admin/pages", label: "Help & policy pages", icon: FileText, match: (p) => under("/admin/pages", "/admin/policies")(p) && !under("/admin/pages/about")(p) },
-        { href: "/admin/menus", label: "Menus", icon: ListTree, match: under("/admin/menus") },
         { href: "/admin/appearance", label: "Logo & banners", icon: ImageIcon, match: under("/admin/appearance") },
         { href: "/admin/website-details", label: "Website details", icon: Building2, match: under("/admin/website-details") },
       ],

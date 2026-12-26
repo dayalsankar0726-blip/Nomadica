@@ -2,7 +2,7 @@
 // Settings: the signed-in account, the Shopify connection and the access the Shopify app needs.
 import Link from "next/link";
 import { Box, Button, Chip, Paper, Stack, Typography } from "@mui/material";
-import { CheckCircle2, CircleAlert, KeyRound, Store, Users } from "lucide-react";
+import { CheckCircle2, CircleAlert, KeyRound, Link2, Store, Users } from "lucide-react";
 
 export const SHOPIFY_SCOPES: { scope: string; why: string }[] = [
   { scope: "read_products, write_products", why: "Products and collections pages" },
@@ -12,7 +12,7 @@ export const SHOPIFY_SCOPES: { scope: string; why: string }[] = [
   { scope: "read_content, write_content", why: "Articles for the Journal page (Shopify blog), Website details, and Logo & banners" },
   { scope: "read_online_store_pages, write_online_store_pages", why: "About, Sustainability and FAQ pages" },
   { scope: "read_legal_policies, write_legal_policies", why: "Privacy, return, shipping and terms policies" },
-  { scope: "read_online_store_navigation, write_online_store_navigation", why: "Header menu and footer links" },
+  { scope: "read_online_store_navigation, write_online_store_navigation", why: "Footer links" },
   { scope: "read_orders", why: "Dashboard and Orders (last 60 days)" },
   { scope: "read_all_orders", why: "Orders older than 60 days (Shopify asks for a reason)" },
   { scope: "read_customers", why: "Customers page" },
@@ -42,6 +42,10 @@ export function SettingsView({ email, role, demo, shopify }: { email: string; ro
           {demo
             ? <Typography sx={{ fontSize: 14, color: "text.secondary" }}>The demo login has no password to change.</Typography>
             : <Button component={Link} href="/admin/reset" variant="outlined">Change password</Button>}
+        </Card>
+        <Card icon={Link2} title="Footer links">
+          <Typography sx={{ fontSize: 14, color: "text.secondary", mb: 2 }}>The link columns at the bottom of every page, for example to add a new collection. The header menu is fixed.</Typography>
+          <Button component={Link} href="/admin/settings/footer-links" variant="outlined">Edit footer links</Button>
         </Card>
         {role === "owner" && (
           <Card icon={Users} title="People">
