@@ -17,7 +17,7 @@ const { saveAppearance, saveSiteSettings } = await import('@/app/admin/settings-
 const { POST } = await import('@/app/api/checkout/route');
 
 const uploaded = 'https://abc123.supabase.co/storage/v1/object/public/site-media/home/x.png';
-const appearance = () => structuredClone({ brand: DEFAULT_SITE_SETTINGS.brand, announcement: DEFAULT_SITE_SETTINGS.announcement, banners: DEFAULT_PAGE_BANNERS });
+const appearance = () => structuredClone({ brand: DEFAULT_SITE_SETTINGS.brand, announcement: DEFAULT_SITE_SETTINGS.announcement, texts: DEFAULT_SITE_SETTINGS.texts, banners: DEFAULT_PAGE_BANNERS });
 
 beforeEach(async () => {
   for (const k of ['SHOPIFY_APP_URL', 'SHOPIFY_ADMIN_SHOP', 'SHOPIFY_ADMIN_ACCESS_TOKEN', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN']) vi.stubEnv(k, '');

@@ -291,8 +291,14 @@ export function checkSection(type: string, data: unknown, onWebsite: boolean): R
   return { ok: true, type: type as SectionType, data: draft as SectionData };
 }
 
-/** Fills in {freeShipping} in highlight text with the given, already formatted, amount. */
-export function fillTickerText(text: string, freeShipping: string): string {
+/**
+ * Fills in {freeShipping} in highlight text with the given, already formatted, amount. Null =
+ * shipping is always free, so "Free shipping on orders over {freeShipping}" reads "Free shipping".
+ */
+export function fillTickerText(text: string, freeShipping: string | null): string {
+  if (freeShipping === null) {
+    return text.replace(/(\s+on)?(\s+(all\s+)?orders)?(\s+(over|above|from|of))?\s*\{freeShipping\}(\s*(\+|or more|and above))?/gi, '').trim();
+  }
   return text.split(FREE_SHIPPING_TOKEN).join(freeShipping);
 }
 

@@ -15,7 +15,6 @@
 // Client-safe: no server-only imports.
 import { z } from 'zod';
 import type { PolicyInfo, SiteInfo } from '@/lib/settings/site-settings';
-import { formatINR } from '@/lib/pricing';
 import { policyFacts } from '@/components/support/policyFacts';
 
 /** Cache tag for everything read from Shopify for these pages. Saving expires it. */
@@ -118,8 +117,8 @@ const list = (items: string[]) => items.map((i) => `- ${i}`).join('\n');
 // About ---------------------------------------------------------------------------------------
 
 export function aboutContent({ site, policy }: PageContext) {
+  const f = policyFacts(policy);
   return {
-    tagline: 'Where wanderlust meets timeless design',
     story: [
       `Born from a passion for travel and timeless design, ${site.name} celebrates the spirit of exploration through apparel made for modern wanderers.`,
       'Every piece we create reflects the destinations, wildlife and adventures that inspire us to move, explore and dream beyond borders.',
@@ -134,9 +133,9 @@ export function aboutContent({ site, policy }: PageContext) {
     whyChoose: [
       { title: 'Unisex Sizing', desc: 'Designed for all body types with a comfortable fit for everyone.' },
       { title: 'Durable Prints', desc: 'High-quality printing that stays vibrant wash after wash.' },
-      { title: 'Shipping Across India', desc: `We deliver across India. Shipping is free on orders of ${formatINR(policy.freeShippingThreshold)} or more.` },
+      { title: 'Shipping Across India', desc: `We deliver across India. ${f.FREE_ALWAYS ? 'Shipping is free on every order.' : `Shipping is free on orders of ${f.FREE_FROM} or more.`}` },
       { title: 'Soft Fabrics', desc: 'Cotton blends that feel soft from day one and get better over time.' },
-      { title: `${policy.returnDays}-Day Returns`, desc: `Not the right fit? Request a return within ${policy.returnDays} days of delivery.` },
+      ...(f.RETURNS_ON ? [{ title: `${policy.returnDays}-Day Returns`, desc: `Not the right fit? Request a return within ${f.REQUEST_WITHIN} of delivery.` }] : []),
     ],
   };
 }
@@ -186,7 +185,7 @@ function faqText({ site, policy }: PageContext): string {
     '## Orders & cancellation',
     q('Can I cancel my order?', f.CANCEL_TEXT, `${MY_ORDERS} · [Cancellation policy](/support/return-policy#cancelling-or-changing-an-order)`),
     q('Can I change my order after placing it?', `${f.CHANGE_TEXT} To add items or change a size, cancel the order before it is packed and place a new one.`, MY_ORDERS),
-    q('My order is already packed or shipped. Can I still cancel it?', `No. Once an order is packed it can't be cancelled. When it arrives, you can request a return within ${policy.returnDays} days of delivery.`, RETURNS),
+    q('My order is already packed or shipped. Can I still cancel it?', `No. Once an order is packed it can't be cancelled. ${f.RETURN_WINDOW_TEXT}`, RETURNS),
     q('How do I check the status of my order?', 'Signed-in customers can see every order and its status in My Orders. You can also track an order from the Track order page.', `${MY_ORDERS} · [Track order](/order-tracking)`),
     '## Shipping & delivery',
     q('Do you ship outside India?', `${f.INDIA_ONLY_TEXT} Checkout accepts Indian delivery addresses only.`),
@@ -195,10 +194,10 @@ function faqText({ site, policy }: PageContext): string {
     q('Do you offer express delivery?', 'No, we offer one standard delivery option for all orders.'),
     q('How can I track my order?', 'When your order ships, we email you the tracking details. You can also use the Track order page or check My Orders.', '[Track order](/order-tracking)'),
     '## Returns & refunds',
-    q('What is your return policy?', `${f.RETURN_WINDOW_TEXT} Items must be unworn, unwashed and in their original condition with tags attached.`, RETURNS),
-    q('How do I request a return?', `Request a return from My Orders, or email ${site.supportEmail} with your order number and the reason, within ${policy.returnDays} days of delivery.`, MY_ORDERS),
+    q('What is your return policy?', f.RETURNS_ON ? `${f.RETURN_WINDOW_TEXT} Items must be unworn, unwashed and in their original condition with tags attached.` : f.RETURN_WINDOW_TEXT, RETURNS),
+    q('How do I request a return?', `Request a return from My Orders, or email ${site.supportEmail} with your order number and the reason, within ${f.REQUEST_WITHIN} of delivery.`, MY_ORDERS),
     q('My item arrived damaged, or I received the wrong item. What should I do?', `${f.DAMAGE_TEXT} We will arrange a free replacement or a full refund.`, RETURNS),
-    q('Can I exchange an item for a different size?', "Yes, size and colour exchanges are available subject to stock. If the size you want isn't available, you can choose a refund or store credit.", RETURNS),
+    q('Can I exchange an item for a different size?', f.RETURNS_ON ? "Yes, size and colour exchanges are available subject to stock. If the size you want isn't available, you can choose a refund or store credit." : 'No, we exchange only damaged, defective or wrong items, so please check the size chart before you order.', RETURNS),
     q('When will I get my refund?', f.REFUND_TEXT, RETURNS),
     q("Which items can't be returned?", 'Items that have been worn, washed or altered, items without original tags and packaging, clearance or final-sale items, and customised products.', RETURNS),
     policy.cod ? '## Payments & cash on delivery' : '## Payments',
@@ -207,7 +206,7 @@ function faqText({ site, policy }: PageContext): string {
     q('How are cash on delivery orders refunded?', 'Refunds for cash on delivery orders are made by bank transfer (NEFT/IMPS).', RETURNS),
     q('Is it safe to pay online?', `Online payments are processed by Razorpay, a secure payment gateway. ${site.name} does not store your full card details.`),
     '## Sizing',
-    q('How do I choose my size?', "Our designs are unisex. Check the size chart on each product page before you order. If a size doesn't fit, you can request a size exchange within the return window, subject to stock."),
+    q('How do I choose my size?', `Our designs are unisex. Check the size chart on each product page before you order.${f.RETURNS_ON ? " If a size doesn't fit, you can request a size exchange within the return window, subject to stock." : ''}`),
     '## Account',
     q('Do I need an account to place an order?', 'An account lets you see your orders, cancel or change an order before it is packed, and request returns from My Orders. You can create one with your email address and a password.', '[Your account](/account)'),
     q('How do I contact customer support?', `Email ${site.supportEmail}. We reply within ${site.supportResponse}.`, '[Contact us](/support/contact)'),
@@ -319,18 +318,18 @@ function returnsText({ site, policy }: PageContext): string {
     ]),
     '## Return window',
     f.RETURN_WINDOW_TEXT,
-    list(['Items must be returned in their original condition with all tags attached.', 'Products must be unworn, unwashed and undamaged.']),
-    `**Note:** return requests made more than ${policy.returnDays} days after delivery can't be accepted.`,
+    f.RETURNS_ON && list(['Items must be returned in their original condition with all tags attached.', 'Products must be unworn, unwashed and undamaged.']),
+    f.RETURNS_ON && `**Note:** return requests made more than ${f.REQUEST_WITHIN} after delivery can't be accepted.`,
     '## Damaged, defective or wrong items',
     f.DAMAGE_TEXT,
     list(['Send photos of the product and the packaging.', 'Keep the original packaging until the claim is resolved.', 'We will arrange a free replacement or a full refund.']),
     '## Items you can return',
     list([
-      'T-shirts in original packaging with tags intact.',
+      ...(f.RETURNS_ON ? ['T-shirts in original packaging with tags intact.'] : []),
       'Items with manufacturing defects.',
       'Wrong items delivered.',
       'Items damaged during shipping.',
-      'Size exchange requests (subject to availability).',
+      ...(f.RETURNS_ON ? ['Size exchange requests (subject to availability).'] : []),
     ]),
     "## Items you can't return",
     list([
@@ -342,7 +341,7 @@ function returnsText({ site, policy }: PageContext): string {
     ]),
     '## How to request a return',
     list([
-      `Go to [My Orders](/account/orders), open the order and request a return, or email us at ${site.supportEmail} within ${policy.returnDays} days of delivery.`,
+      `Go to [My Orders](/account/orders), open the order and request a return, or email us at ${site.supportEmail} within ${f.REQUEST_WITHIN} of delivery.`,
       'Include your order number and the reason for the return.',
       'For damage or defects, attach clear photos of the product.',
       `We review requests within ${site.supportResponse}.`,
@@ -351,13 +350,12 @@ function returnsText({ site, policy }: PageContext): string {
     '## Return shipping',
     list([
       '**Defective or wrong items:** we arrange a free pickup or reimburse the return shipping.',
-      '**Change of mind:** return shipping costs are paid by the customer.',
-      '**Size exchange:** free exchange shipping within India.',
+      ...(f.RETURNS_ON ? ['**Change of mind:** return shipping costs are paid by the customer.', '**Size exchange:** free exchange shipping within India.'] : []),
     ]),
     'Please pack the product securely, ideally in its original packaging.',
     '## Exchanges',
     'We offer exchanges for:',
-    list(['A different size (subject to stock).', 'A different colour (subject to stock).', 'Replacement of defective items.']),
+    list([...(f.RETURNS_ON ? ['A different size (subject to stock).', 'A different colour (subject to stock).'] : []), 'Replacement of defective items.']),
     "If the size or colour you want isn't available, you can choose a refund or store credit instead. Exchanges are processed within 5–7 business days after we receive the returned item.",
     '## Refunds',
     'Once your return is received and inspected, we will let you know whether the refund is approved.',
@@ -396,7 +394,7 @@ function shippingText({ site, policy }: PageContext): string {
     `${f.INDIA_ONLY_TEXT} Checkout accepts Indian delivery addresses only.`,
     '## Shipping charges',
     f.SHIPPING_FEE_TEXT,
-    list([`**Orders below ${f.FREE_FROM}:** ${f.FEE} shipping`, `**Orders of ${f.FREE_FROM} or more:** free shipping`]),
+    !f.FREE_ALWAYS && list([`**Orders below ${f.FREE_FROM}:** ${f.FEE} shipping`, `**Orders of ${f.FREE_FROM} or more:** free shipping`]),
     'The shipping charge is shown at checkout before you pay.',
     '## Processing and delivery time',
     list([

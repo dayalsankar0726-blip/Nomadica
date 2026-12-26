@@ -96,6 +96,10 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
         {items.length === 0 ? (
           <Alert severity="info">No videos yet. Add one above. While this list is empty the page shows its built-in selection.</Alert>
         ) : (
+          <>
+          {items.every((v) => !v.is_active) && (
+            <Alert severity="warning" sx={{ mb: 1.5 }}>Every video is hidden, so the website shows its built-in selection instead. Show at least one to use your own list.</Alert>
+          )}
           <TableContainer sx={{ position: "relative" }}>
             <Table sx={{ ...TABLE_SX, "& th, & td": { px: { xs: 0.5, sm: 2 } } }}>
               <TableHead>
@@ -158,6 +162,7 @@ export function VideoManager({ initial }: { initial: VideoRow[] }) {
               </TableBody>
             </Table>
           </TableContainer>
+          </>
         )}
       </ListCard>
 

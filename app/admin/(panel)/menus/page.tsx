@@ -11,7 +11,7 @@ export default async function MenusPage() {
     <>
       <PageHeader
         title="Menus"
-        subtitle="The header menu and footer links on every page of the website. They're saved in Shopify, under Online Store > Navigation."
+        subtitle="The header menu and footer links on every page of the website. They're saved in Shopify, under Online Store > Navigation. Links to hidden collections are left out until you show the collection again."
       />
       <MenuEditor initial={{ header, footer }} source={source} loadError={error} />
     </>

@@ -15,7 +15,7 @@ import localFont from "next/font/local";
 import { getSiteSettings } from "@/lib/settings/server";
 import { SiteSettingsProvider } from "@/lib/settings/SiteSettingsProvider";
 import { siteInfo } from "@/lib/settings/site-settings";
-import { getSiteMenus } from "@/lib/shopify/menus";
+import { getVisibleMenus } from "@/lib/shopify/visible-menus";
 
 // Fonts are bundled with the app (app/fonts, SIL Open Font License) so builds
 // never depend on downloading from Google Fonts.
@@ -46,7 +46,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [settings, menus] = await Promise.all([getSiteSettings(), getSiteMenus()]);
+  const [settings, menus] = await Promise.all([getSiteSettings(), getVisibleMenus()]);
   const organizationSchema = getOrganizationSchema(siteInfo(settings));
   const websiteSchema = getWebsiteSchema();
 

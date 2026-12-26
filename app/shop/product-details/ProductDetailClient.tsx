@@ -27,6 +27,7 @@ import { ProductLightbox } from "@/components/product-detail/ProductLightbox";
 import { LoginPromptModal } from "@/components/product-detail/LoginPromptModal";
 import { DeliveryCheck } from "@/components/product-detail/DeliveryCheck";
 import { ShareProduct } from "@/components/product-detail/ShareProduct";
+import { policyFacts } from "@/components/support/policyFacts";
 import { TrustBadges } from "@/components/product-detail/TrustIcons";
 import styles from "@/components/product-detail/ProductDetail.module.css";
 import { COLORS, FONTS, RADIUS } from "@/components/shop/tokens";
@@ -72,7 +73,7 @@ const sameId = (a?: string, b?: string) =>
   !!a && !!b && (a === b || (String(a).replace(/\D/g, "") !== "" && String(a).replace(/\D/g, "") === String(b).replace(/\D/g, "")));
 
 export default function ProductDetailClient({ initialProduct, initialAllEdges = [], initialMockupLookup = {}, initialRelated = [], sizeCharts, initialColour }: ProductDetailClientProps) {
-  const { policy } = useSiteSettings();
+  const { policy, settings } = useSiteSettings();
   const router = useRouter();
   const wishlist = useWishlist();
   const lookup = initialMockupLookup;
@@ -363,7 +364,7 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
 
           <ShareProduct title={product.name} path={productPath} />
 
-          <TrustBadges freeShippingFrom={formatINR(policy.freeShippingThreshold)} />
+          <TrustBadges badges={settings.texts.badges} freeShipping={policyFacts(policy).FREE_ALWAYS ? "Free shipping" : `Free shipping from ${formatINR(policy.freeShippingThreshold)}`} />
 
           <ProductAccordions product={product} isTee={automaticChartId(product) === TEE_CHART_ID} />
         </div>

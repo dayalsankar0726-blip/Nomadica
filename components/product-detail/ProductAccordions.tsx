@@ -6,7 +6,7 @@ import type { ProductDetails } from "./productDetailUtils";
 import { sanitizeDescriptionHtml } from "@/lib/products/description";
 import { deliveryEstimate } from "@/lib/products/delivery";
 import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
-import { formatINR } from "@/lib/pricing";
+import { policyFacts } from "@/components/support/policyFacts";
 import styles from "./ProductDetail.module.css";
 
 /** Care for printed tees: shown only for T-shirts without their own care instructions. */
@@ -31,6 +31,7 @@ interface ProductAccordionsProps {
 
 export function ProductAccordions({ product, isTee }: ProductAccordionsProps) {
   const { policy } = useSiteSettings();
+  const facts = policyFacts(policy);
   const [open, setOpen] = useState<Record<string, boolean>>({ details: true });
   const toggle = (key: string) => setOpen((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -78,12 +79,8 @@ export function ProductAccordions({ product, isTee }: ProductAccordionsProps) {
           <li>
             Delivery takes {policy.deliveryDays} business days after dispatch{estimate.total ? ` (usually ${estimate.total} in all)` : ""}.
           </li>
-          <li>
-            Free shipping on orders of {formatINR(policy.freeShippingThreshold)} or more; {formatINR(policy.shippingFee)} below that.
-          </li>
-          <li>
-            Returns accepted within {policy.returnDays} days of delivery. Damaged or wrong items must be reported within {policy.damageReportHours} hours of delivery.
-          </li>
+          <li>{facts.SHIPPING_SHORT}</li>
+          <li>{facts.RETURNS_SHORT} {facts.DAMAGE_SHORT}</li>
         </ul>
         <p style={{ margin: "0.75rem 0 0", display: "flex", gap: "1rem", flexWrap: "wrap" }}>
           <Link href="/support/return-policy" className="pd-focus" style={{ color: "#6B4E37", fontWeight: 600, textDecoration: "underline" }}>

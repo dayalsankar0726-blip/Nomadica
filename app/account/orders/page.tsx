@@ -1,5 +1,6 @@
 // app/account/orders/page.tsx
 "use client";
+import { policyFacts } from "@/components/support/policyFacts";
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import Link from "next/link";
 import { HelpCircle, Package, Search } from "lucide-react";
@@ -161,7 +162,7 @@ function OrderCard({ order, onEdit, onCancel }: { order: OrderView; onEdit: (tar
         )}
         {canRequestReturn(stage, partial) && (
           <p className="acct-hint" style={{ flexBasis: "100%", margin: 0 }}>
-            Returns are accepted within {policy.returnDays} days of delivery.
+            {policyFacts(policy).RETURNS_SHORT}
           </p>
         )}
       </footer>

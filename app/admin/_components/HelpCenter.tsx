@@ -61,6 +61,7 @@ const GROUPS: { title: string; topics: Topic[] }[] = [
     title: "Website settings",
     topics: [
       { q: "How do I change the logo or the picture at the top of a page?", a: <>Go to <A href="/admin/appearance">Logo &amp; banners</A>, open the page you want, upload a picture or change the text, then press <b>Save</b>. <b>Use original</b> puts the first picture back.</> },
+      { q: "How do I change the text under the footer logo or the badges on product pages?", a: <>In <A href="/admin/appearance">Logo &amp; banners</A>, under <b>Footer &amp; product page texts</b>. Empty a box to hide that text.</> },
       { q: "How do I show an offer at the top of the website?", a: <>In <A href="/admin/appearance">Logo &amp; banners</A>, switch on <b>Show the announcement bar</b>, write your message, add a link if you want one, and press <b>Save</b>.</> },
       { q: "How do I change the header menu or footer links?", a: <>Go to <A href="/admin/menus">Menus</A>, change the names or links, then press <b>Save menus</b>.</> },
       { q: "How do I change the FAQ, shipping, return or privacy pages?", a: <>Go to <A href="/admin/pages">Help &amp; policy pages</A>, open the page, edit the text and press <b>Save</b>. Only an owner can change the policy pages.</> },

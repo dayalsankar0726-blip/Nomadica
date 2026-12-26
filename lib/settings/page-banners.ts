@@ -3,7 +3,7 @@
 // The pages whose top banner (picture, heading and short text) the dashboard edits under
 // "Logo & banners", with what each one shows until someone changes it. Client-safe.
 
-export const PAGE_BANNER_KEYS = ['shop', 'newArrivals', 'bestSellers', 'collections', 'collection', 'search', 'journal', 'inspiration'] as const;
+export const PAGE_BANNER_KEYS = ['shop', 'newArrivals', 'bestSellers', 'collections', 'collection', 'search', 'journal', 'inspiration', 'about'] as const;
 export type PageBannerKey = (typeof PAGE_BANNER_KEYS)[number];
 /** Empty image or title = the built-in one. Empty text = no text. */
 export type PageBanner = { title: string; text: string; image: string };
@@ -32,6 +32,7 @@ export const PAGE_BANNERS: readonly PageBannerInfo[] = [
   { key: 'search', label: 'Search', path: '/shop/search', image: '/shop-header.jpg', title: 'What are you looking for?', text: '', editTitle: true, editText: false },
   { key: 'journal', label: 'Journal', path: '/journal', image: '/journal-banner.jpg', title: 'Journal', text: 'Travel stories, destination guides and notes from the road.', editTitle: true, editText: true },
   { key: 'inspiration', label: 'Inspiration', path: '/brand/story', image: '/Shorts Banner.jpg', title: 'Travel inspiration', text: 'A collection of travel films from creators on YouTube, picked to spark ideas for your next trip. Each video is credited to its creator.', editTitle: true, editText: true, help: 'The heading and text sit below the picture.' },
+  { key: 'about', label: 'About', path: '/brand/about', image: '/About-us.jpg', title: '', text: 'Where wanderlust meets timeless design', editTitle: false, editText: true, help: 'The heading and the story are edited in Help & policy pages → About.' },
 ];
 
 const info = (key: PageBannerKey) => PAGE_BANNERS.find((p) => p.key === key)!;

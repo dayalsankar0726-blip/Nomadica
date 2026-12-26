@@ -7,7 +7,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { DEFAULT_FOOTER_MENU, FOOTER_LEGAL_LINKS, type SiteMenuItem } from "@/lib/content/default-menus";
-import { formatINR } from "@/lib/pricing";
+import { policyFacts } from "@/components/support/policyFacts";
 
 const InstagramIcon = ({ size = 18 }: { size?: number }) => (
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -50,6 +50,7 @@ const mutedText = "rgba(255, 255, 255, 0.75)";
 export default function Footer({ menu = DEFAULT_FOOTER_MENU }: { menu?: SiteMenuItem[] }) {
   const { site, policy, settings } = useSiteSettings();
   const paymentMethods = policy.cod ? [...ONLINE_METHODS, "Cash on Delivery"] : ONLINE_METHODS;
+  const facts = policyFacts(policy);
   const columns = menu.filter((col) => col.items.length > 0);
   const socials = [
     { label: `${site.name} on Instagram`, href: site.social.instagram, Icon: InstagramIcon },
@@ -98,9 +99,9 @@ export default function Footer({ menu = DEFAULT_FOOTER_MENU }: { menu?: SiteMenu
               />
             </Link>
 
-            <p style={{ fontSize: "0.875rem", color: mutedText, lineHeight: "1.7", margin: 0, maxWidth: "320px" }}>
-              Wear your wanderlust. Premium travel-inspired apparel for the modern explorer.
-            </p>
+            {settings.texts.footer && (
+              <p style={{ fontSize: "0.875rem", color: mutedText, lineHeight: "1.7", margin: 0, maxWidth: "320px" }}>{settings.texts.footer}</p>
+            )}
 
             {/* Contact: only details that are set in Website details */}
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
@@ -202,8 +203,8 @@ export default function Footer({ menu = DEFAULT_FOOTER_MENU }: { menu?: SiteMenu
             <span style={{ fontSize: "0.75rem", color: mutedText, marginLeft: "0.25rem" }}>Secure checkout by Razorpay</span>
           </div>
           <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexWrap: "wrap", gap: "0.5rem 1.5rem", fontSize: "0.8125rem", color: mutedText }}>
-            <li>Free shipping on orders of {formatINR(policy.freeShippingThreshold)}+</li>
-            <li>{policy.returnDays}-day returns</li>
+            <li>{facts.FREE_ALWAYS ? facts.FREE_SHIPPING_SHORT : `Free shipping on orders of ${facts.FREE_FROM}+`}</li>
+            {facts.RETURNS_ON && <li>{policy.returnDays}-day returns</li>}
             {!policy.shipsInternationally && <li>Ships across India</li>}
           </ul>
         </div>

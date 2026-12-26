@@ -1,4 +1,5 @@
 "use client";
+import { policyFacts } from "@/components/support/policyFacts";
 import { Shirt, Truck, Compass, type LucideIcon } from "lucide-react";
 import { formatINR } from "@/lib/pricing";
 import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
@@ -49,7 +50,7 @@ function Group({ items, hidden }: { items: Item[]; hidden?: boolean }) {
 
 export function TickerStrip({ items = DEFAULT_TICKER.items }: Partial<SectionData<"ticker">>) {
   const { policy } = useSiteSettings();
-  const freeShipping = formatINR(policy.freeShippingThreshold);
+  const freeShipping = policyFacts(policy).FREE_ALWAYS ? null : formatINR(policy.freeShippingThreshold);
   const shown: Item[] = items.map((it) => ({ icon: ICONS[it.icon] ?? null, text: fillTickerText(it.text, freeShipping) }));
   return (
     <div

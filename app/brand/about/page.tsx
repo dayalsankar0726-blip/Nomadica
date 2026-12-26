@@ -1,14 +1,15 @@
 // app/brand/about/page.tsx
 //
 // The story is the Shopify page "about" (edited in the dashboard: Pages & policies), or the
-// built-in text in lib/content/default-pages.ts until one is saved and shown. The hero and the
-// buttons stay the same either way.
+// built-in text in lib/content/default-pages.ts until one is saved and shown. The hero picture and
+// tagline are edited under Logo & banners.
 import Link from "next/link";
 import Image from "next/image";
 import { Sparkles, Leaf, Check } from "lucide-react";
 import { DesignedSections } from "@/components/support/DesignedSections";
 import { aboutContent, defaultPageTitle } from "@/lib/content/default-pages";
 import { getSiteInfo } from "@/lib/settings/server";
+import { pageBanner } from "@/lib/settings/page-banners";
 import { getPageContent } from "@/lib/shopify/site-pages";
 
 // TODO(store owner): the built-in story is general. Add the real origin story (who founded
@@ -21,8 +22,9 @@ const STAND_FOR_ICONS = [
 ];
 
 export default async function AboutPage() {
-  const [{ site, policy }, saved] = await Promise.all([getSiteInfo(), getPageContent("about")]);
+  const [{ site, policy, settings }, saved] = await Promise.all([getSiteInfo(), getPageContent("about")]);
   const ctx = { site, policy };
+  const banner = pageBanner(settings.banners, "about");
   const about = aboutContent(ctx);
   const standForItems = about.standFor.map((item, i) => ({ ...item, icon: STAND_FOR_ICONS[i % STAND_FOR_ICONS.length] }));
   const whyChooseItems = about.whyChoose;
@@ -32,7 +34,7 @@ export default async function AboutPage() {
       {/* Hero: image with the headline on it, so the first screen on phones has text */}
       <section className="relative w-full overflow-hidden h-[55vh] min-h-[320px] max-h-[640px] flex items-center justify-center px-4">
         {/* TODO(store owner): confirm /About-us.jpg is Nomadica's own photo (not stock). */}
-        <Image src="/About-us.jpg" alt="" fill priority sizes="100vw" style={{ objectFit: "cover" }} />
+        <Image src={banner.image} alt="" fill priority sizes="100vw" style={{ objectFit: "cover" }} />
         <div aria-hidden="true" className="absolute inset-0" style={{ background: "rgba(20,16,12,0.5)" }} />
         <div className="relative z-10 text-center text-white">
           <h1
@@ -45,9 +47,7 @@ export default async function AboutPage() {
           >
             {saved?.title || defaultPageTitle("about", ctx)}
           </h1>
-          <p style={{ fontSize: "clamp(1rem, 2vw, 1.25rem)", letterSpacing: "0.05em", margin: 0 }}>
-            {about.tagline}
-          </p>
+          {banner.text && <p style={{ fontSize: "clamp(1rem, 2vw, 1.25rem)", letterSpacing: "0.05em", margin: 0 }}>{banner.text}</p>}
         </div>
       </section>
 

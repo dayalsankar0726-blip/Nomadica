@@ -1,5 +1,6 @@
 // app/order-tracking/page.tsx
 "use client";
+import { policyFacts } from "@/components/support/policyFacts";
 import { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -401,7 +402,7 @@ function OrderTrackingContent() {
                   )}
                   {state.delivered && (
                     <li>
-                      Returns are accepted within {policy.returnDays} days of delivery.{" "}
+                      {policyFacts(policy).RETURNS_SHORT}{" "}
                       <Link href="/support/return-policy" style={{ color: BROWN, fontWeight: 600 }}>Return policy</Link>
                     </li>
                   )}

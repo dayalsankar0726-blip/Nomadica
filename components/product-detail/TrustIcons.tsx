@@ -44,17 +44,17 @@ export const FreeShippingIcon = () => (
 );
 
 /**
- * The store's promises as real text (replaces the features image). Free shipping is
- * shown with its threshold from the saved shop rules.
+ * The store's promises, edited in the dashboard (Logo & banners); an empty one is left out.
+ * `freeShipping` comes from the saved shop rules.
  */
-export function TrustBadges({ freeShippingFrom }: { freeShippingFrom: string }) {
+export function TrustBadges({ badges, freeShipping }: { badges: string[]; freeShipping: string }) {
   const items = [
-    { icon: <ThoughtfulIcon />, label: "Thoughtful designs" },
-    { icon: <QualityIcon />, label: "Quality assured" },
-    { icon: <SecureIcon />, label: "Secure payments" },
-    { icon: <IndiaIcon />, label: "Made in India" },
-    { icon: <FreeShippingIcon />, label: `Free shipping over ${freeShippingFrom}` },
-  ];
+    { icon: <ThoughtfulIcon />, label: badges[0] },
+    { icon: <QualityIcon />, label: badges[1] },
+    { icon: <SecureIcon />, label: badges[2] },
+    { icon: <IndiaIcon />, label: badges[3] },
+    { icon: <FreeShippingIcon />, label: freeShipping },
+  ].filter((item) => item.label);
   return (
     <ul
       aria-label="Why shop with Nomadica"

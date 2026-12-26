@@ -1,5 +1,6 @@
 // app/account/orders/[id]/OrderDetailClient.tsx
 "use client";
+import { policyFacts } from "@/components/support/policyFacts";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Check } from "lucide-react";
@@ -235,7 +236,7 @@ export default function OrderDetailClient({ number }: { number: string }) {
             )}
             {canRequestReturn(status.stage, status.partial) && (
               <p className="acct-hint" style={{ marginTop: "0.75rem" }}>
-                Returns are accepted within {policy.returnDays} days of delivery. Damaged or wrong items must be reported within {policy.damageReportHours} hours. We&apos;ll reply by email.
+                {policyFacts(policy).RETURNS_SHORT} {policyFacts(policy).DAMAGE_SHORT} We&apos;ll reply by email.
               </p>
             )}
           </section>

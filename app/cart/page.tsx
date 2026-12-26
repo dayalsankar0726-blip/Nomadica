@@ -1,5 +1,6 @@
 // app/cart/page.tsx
 "use client";
+import { policyFacts } from "@/components/support/policyFacts";
 import type { LineLimit } from "@/lib/checkout/bagLimits";
 import { limitedText } from "@/lib/products/details";
 import { useState, useEffect, useCallback } from "react";
@@ -294,6 +295,7 @@ export default function CartPage() {
   const couponSavings: number = pricing?.discount ?? 0;
   const appliedCodes: string[] = pricing?.discountCodes ?? [];
   const couponApplied = appliedCodes.length > 0;
+  const facts = policyFacts(policy);
   const shippingFee: number = pricing?.shipping ?? 0;
   const freeShippingThreshold: number = pricing?.freeShippingThreshold ?? policy.freeShippingThreshold;
   const finalSavings = totalSavings + couponSavings;
@@ -738,7 +740,7 @@ export default function CartPage() {
                     <dt>
                       <span style={{ fontFamily: BODY, fontSize: "0.85rem", color: MUTED, display: "block" }}>Shipping</span>
                       <span style={{ fontFamily: BODY, fontSize: "0.75rem", color: MUTED, display: "block", marginTop: "0.15rem" }}>
-                        Free on orders over {formatINR(freeShippingThreshold)}
+                        {facts.FREE_ALWAYS ? "Free on every order" : `Free on orders of ${formatINR(freeShippingThreshold)} or more`}
                       </span>
                     </dt>
                     <dd style={{ fontFamily: BODY, fontSize: "0.875rem", fontWeight: 600, color: shippingFee === 0 ? "#15803D" : "#1E1E1E", margin: 0 }}>
@@ -781,8 +783,8 @@ export default function CartPage() {
                 <ul style={{ display: "grid", gap: "0.75rem", marginTop: "1.75rem", listStyle: "none", padding: 0 }}>
                   {[
                     { icon: Shield, label: policy.cod ? "Secure payments by Razorpay, or cash on delivery" : "Secure payments by Razorpay" },
-                    { icon: RotateCcw, label: `Returns within ${policy.returnDays} days of delivery`, href: "/support/return-policy" },
-                    { icon: Truck, label: `Free shipping on orders over ${formatINR(policy.freeShippingThreshold)}`, href: "/support/shipping-policy" },
+                    { icon: RotateCcw, label: facts.RETURNS_SHORT.replace(/\.$/, ""), href: "/support/return-policy" },
+                    { icon: Truck, label: facts.FREE_SHIPPING_SHORT, href: "/support/shipping-policy" },
                   ].map((badge) => (
                     <li key={badge.label} style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
                       <badge.icon size={16} aria-hidden="true" style={{ color: "#15803D", flexShrink: 0 }} />

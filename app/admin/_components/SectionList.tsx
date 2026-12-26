@@ -15,13 +15,14 @@ import { LAYOUT_INFO } from "./ProductSectionFields";
 import { ActionsHeader, DARK, ListCard, RowActions, ShownHeader, SrOnly, TABLE_SX, Thumb, from } from "./ListTable";
 import { DEFAULT_ABOUT, DEFAULT_JOURNEY_BANNER, DEFAULT_TICKER, FREE_SHIPPING_TOKEN, SECTION_INFO, SECTION_TYPES, checkSection, type SectionType } from "@/lib/content/sections";
 import { createSection, deleteSection, importDefaultLayout, reorderSections, setSectionActive, type ActionResult } from "../actions";
+import type { ShopListKind } from "@/lib/content/shop-lists";
 import { describeCollectionRow, useCollectionOptions, type CollectionOption } from "./useCollectionOptions";
 
 export type ListedSection = { id: string; type: SectionType; position: number; is_active: boolean; data: Record<string, unknown> };
 type Notice = { kind: "success" | "error"; text: string };
 
 /** What the list needs to name collection rows the way the website shows them. */
-type CollectionContext = { collections: CollectionOption[]; order: string[] };
+type CollectionContext = { collections: CollectionOption[]; order: string[]; emptyLists: ShopListKind[] };
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const count = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
@@ -75,10 +76,21 @@ function describe(s: ListedSection, ctx: CollectionContext): { title: string; de
   }
 }
 
+/** Why a section that is switched on still doesn't appear on the website, or null. */
+function notShowing(s: ListedSection, ctx: CollectionContext): string | null {
+  if (!s.is_active) return null;
+  if (s.type === "testimonials") return "Not on the website yet: no reviews are connected";
+  const source = s.type === "product_row" ? s.data.source : null;
+  if (source === "new" && ctx.emptyLists.includes("new")) return "Not on the website yet: select products in Shop → New Arrivals";
+  if (source === "best" && ctx.emptyLists.includes("best")) return "Not on the website yet: select products in Shop → Best Sellers";
+  return null;
+}
+
 function Row({ s, ctx, busy, onToggle, onDelete }: { s: ListedSection; ctx: CollectionContext; busy: boolean; onToggle: () => void; onDelete: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: s.id });
   const { title, detail, thumb } = describe(s, ctx);
   const info = SECTION_INFO[s.type];
+  const waiting = notShowing(s, ctx);
   const unfinished = !s.is_active && !checkSection(s.type, s.data, true).ok;
   return (
     <TableRow
@@ -114,6 +126,7 @@ function Row({ s, ctx, busy, onToggle, onDelete }: { s: ListedSection; ctx: Coll
               <Typography sx={{ fontWeight: 600, fontSize: 15, overflowWrap: "anywhere" }}>{title}</Typography>
             )}
             <Typography sx={{ fontSize: 12, color: "text.secondary", overflowWrap: "anywhere", display: { md: "none" } }}>{detail}</Typography>
+            {waiting && <Typography sx={{ fontSize: 12, fontWeight: 600, color: "#8A5A00" }}>{waiting}</Typography>}
             {!s.is_active && <Typography sx={{ fontSize: 12, fontWeight: 600, color: unfinished ? "#8A5A00" : "text.secondary" }}>{unfinished ? "Draft: not finished" : "Draft"}</Typography>}
           </Box>
         </Stack>
@@ -134,10 +147,10 @@ function Row({ s, ctx, busy, onToggle, onDelete }: { s: ListedSection; ctx: Coll
   );
 }
 
-export function SectionList({ initial, collectionOrder }: { initial: ListedSection[]; collectionOrder: string[] }) {
+export function SectionList({ initial, collectionOrder, emptyLists }: { initial: ListedSection[]; collectionOrder: string[]; emptyLists: ShopListKind[] }) {
   const router = useRouter();
   const collections = useCollectionOptions();
-  const ctx: CollectionContext = { collections, order: collectionOrder };
+  const ctx: CollectionContext = { collections, order: collectionOrder, emptyLists };
   const [items, setItems] = useState(initial);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [picking, setPicking] = useState(false);
@@ -226,6 +239,9 @@ export function SectionList({ initial, collectionOrder }: { initial: ListedSecti
       tools={<Button variant="contained" onClick={() => setPicking(true)} startIcon={<Plus size={18} aria-hidden="true" />} sx={{ bgcolor: DARK, "&:hover": { bgcolor: "#3A2B20" }, whiteSpace: "nowrap" }}>Add section</Button>}
     >
       <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1.5 }}>Top to bottom, in the order they appear on the home page. Drag a row by its handle to move it.</Typography>
+      {items.every((s) => !s.is_active) && (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>Every section is hidden, so the website shows its original home page instead. Show at least one section to use your own.</Alert>
+      )}
       <DndContext id="admin-sections" sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <TableContainer sx={{ position: "relative" }}>
           <Table sx={TABLE_SX}>

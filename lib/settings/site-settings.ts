@@ -88,6 +88,11 @@ export const SITE_SETTINGS_SCHEMA = z.object({
       link: text(500).refine((v) => v === '' || isSafeHref(v), 'Announcement link: use a link that starts with / or https://'),
     })
     .refine((a) => !a.on || a.text !== '', 'Write the announcement, or switch it off'),
+  /** Short fixed texts: the line under the footer logo ("" hides it) and the product page badges ("" hides one). */
+  texts: z.object({
+    footer: text(200, 'The footer text can have up to 200 characters'),
+    badges: z.array(text(40, 'Product page badges can have up to 40 characters')).length(4),
+  }),
   banners: z.object(Object.fromEntries(PAGE_BANNER_KEYS.map((k) => [k, banner])) as Record<PageBannerKey, typeof banner>),
   /** Collection handles in the order lists show them; others follow in Shopify's order. */
   collectionOrder: z.array(z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,254}$/)).max(250),
@@ -121,6 +126,10 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   payments: { cod: true },
   brand: { headerLogo: '', footerLogo: '' },
   announcement: { on: false, text: '', link: '' },
+  texts: {
+    footer: 'Wear your wanderlust. Premium travel-inspired apparel for the modern explorer.',
+    badges: ['Thoughtful designs', 'Quality assured', 'Secure payments', 'Made in India'],
+  },
   banners: DEFAULT_PAGE_BANNERS,
   collectionOrder: DEFAULT_COLLECTION_ORDER,
 };
@@ -150,7 +159,7 @@ export function mergeSiteSettings(raw: unknown): SiteSettings {
   ) as SiteSettings['banners'];
   return {
     contact: group('contact'), rules: group('rules'), stock: group('stock'), payments: group('payments'), productPages: group('productPages'),
-    brand: group('brand'), announcement: group('announcement'), banners, collectionOrder: group('collectionOrder'),
+    brand: group('brand'), announcement: group('announcement'), texts: group('texts'), banners, collectionOrder: group('collectionOrder'),
   };
 }
 

@@ -16,6 +16,7 @@ import { DEMO_COOKIE, DEMO_LOGIN, DEMO_PREVIEW_COOKIE, demoAllowed, isDemo } fro
 import * as demo from '@/lib/content/demo-actions';
 import { COLLECTION_INPUT, isCollectionGid, type AdminProduct } from '@/lib/content/collections';
 import { collectionsBackend } from '@/lib/content/collections-backend';
+import { COLLECTIONS_TAG } from '@/lib/shopify/visible-menus';
 import { PRODUCT_INPUT, isPrintOnDemand, isProductGid, settleStock } from '@/lib/content/products';
 import { productsBackend } from '@/lib/content/products-backend';
 import { ARTICLE_INPUT, isArticleGid } from '@/lib/content/articles';
@@ -305,12 +306,14 @@ export async function saveCollection(id: string | null, input: unknown): Promise
   try {
     if (id === null) {
       const r = await backend.create(parsed.data);
+      updateTag(COLLECTIONS_TAG); // The menus leave out hidden collections.
       if ('error' in r) return fail(r.error);
       return { ok: true, id: r.id, message: `Collection created in Shopify.${note}` };
     }
     const before = await backend.get(id);
     if (!before) return fail('This collection no longer exists in Shopify.');
     const r = await backend.update(before, parsed.data);
+    updateTag(COLLECTIONS_TAG); // The menus leave out hidden collections.
     if ('error' in r) return fail(r.error);
     return { ok: true, id, message: `Saved to Shopify. The website shows it straight away.${note}` };
   } catch (err) {
@@ -326,6 +329,7 @@ export async function setCollectionPublished(id: string, published: boolean): Pr
   if (!backend) return fail(NO_SHOPIFY);
   try {
     const r = await backend.setPublished(id, !!published);
+    updateTag(COLLECTIONS_TAG); // The menus leave out hidden collections.
     return 'error' in r ? fail(r.error) : { ok: true };
   } catch (err) {
     return shopifyFailure(err);
@@ -344,6 +348,7 @@ export async function deleteCollection(id: string, typedTitle: string): Promise<
     if (!c) return fail('This collection no longer exists in Shopify.');
     if (String(typedTitle ?? '').trim() !== c.title.trim()) return fail('Type the collection’s name exactly to delete it.');
     const r = await backend.remove(id);
+    updateTag(COLLECTIONS_TAG); // The menus leave out hidden collections.
     return 'error' in r ? fail(r.error) : { ok: true };
   } catch (err) {
     return shopifyFailure(err);

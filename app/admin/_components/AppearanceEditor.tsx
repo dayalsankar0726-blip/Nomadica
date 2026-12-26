@@ -10,7 +10,7 @@ import { saveAppearance } from "../settings-actions";
 import { ImageField, LinkField, TextField } from "./fields";
 import { useEditorGuard } from "./useEditorGuard";
 
-type Form = Pick<SiteSettings, "brand" | "announcement" | "banners">;
+type Form = Pick<SiteSettings, "brand" | "announcement" | "texts" | "banners">;
 
 function Card({ title, help, children }: { title: string; help: string; children: React.ReactNode }) {
   return (
@@ -31,6 +31,7 @@ export function AppearanceEditor({ initial }: { initial: Form }) {
 
   const brand = (patch: Partial<Form["brand"]>) => setForm((f) => ({ ...f, brand: { ...f.brand, ...patch } }));
   const announce = (patch: Partial<Form["announcement"]>) => setForm((f) => ({ ...f, announcement: { ...f.announcement, ...patch } }));
+  const texts = (patch: Partial<Form["texts"]>) => setForm((f) => ({ ...f, texts: { ...f.texts, ...patch } }));
   const banner = (key: PageBannerKey, patch: Partial<PageBanner>) =>
     setForm((f) => ({ ...f, banners: { ...f.banners, [key]: { ...f.banners[key], ...patch } } }));
 
@@ -64,6 +65,18 @@ export function AppearanceEditor({ initial }: { initial: Form }) {
           <FormControlLabel control={<Switch checked={form.announcement.on} onChange={(e) => announce({ on: e.target.checked })} />} label="Show the announcement bar" />
           <TextField label="Message" value={form.announcement.text} onChange={(text) => announce({ text })} placeholder="Free shipping this weekend" help={`${form.announcement.text.length} of 140 characters. Short messages fit on one line on phones.`} />
           <LinkField label="Link (optional)" value={form.announcement.link} onChange={(link) => announce({ link })} />
+        </Stack>
+      </Card>
+
+      <Card title="Footer & product page texts" help="Short texts that repeat across the website. Leave a box empty to hide that text.">
+        <Stack spacing={2}>
+          <TextField label="Text under the footer logo" value={form.texts.footer} onChange={(footer) => texts({ footer })} />
+          <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
+            {form.texts.badges.map((b, i) => (
+              <TextField key={i} label={`Product page badge ${i + 1}`} value={b} onChange={(v) => texts({ badges: form.texts.badges.map((x, j) => (j === i ? v : x)) })} />
+            ))}
+          </Box>
+          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>A fifth badge shows your free shipping amount from Website details.</Typography>
         </Stack>
       </Card>
 

@@ -10,7 +10,7 @@ import { changeSiteSettings } from '@/lib/settings/server';
 export type SettingsResult = { ok: true } | { ok: false; error: string; problems?: string[] };
 
 const DETAILS = SITE_SETTINGS_SCHEMA.pick({ contact: true, rules: true, payments: true, collectionOrder: true });
-const APPEARANCE = SITE_SETTINGS_SCHEMA.pick({ brand: true, announcement: true, banners: true });
+const APPEARANCE = SITE_SETTINGS_SCHEMA.pick({ brand: true, announcement: true, texts: true, banners: true });
 
 export async function saveSiteSettings(input: unknown): Promise<SettingsResult> {
   return save('owner', DETAILS, input);

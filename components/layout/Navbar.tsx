@@ -325,7 +325,7 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
   const lines: CartLine[] = cart?.lines?.edges?.map((edge: { node: CartLine }) => edge.node) ?? [];
   const totalItems = lines.reduce((acc: number, line: CartLine) => acc + (line.quantity || 0), 0);
   const subtotal = parseFloat(cart?.cost?.subtotalAmount?.amount || "0");
-  const toFreeShipping = policy.freeShippingThreshold - subtotal;
+  const toFreeShipping = policy.shippingFee === 0 ? 0 : policy.freeShippingThreshold - subtotal;
   const wishlistHref = mounted && !isAuthenticated ? "/account/login?redirect=/account/wishlist" : "/account/wishlist";
   const showWishlistCount = mounted && isAuthenticated ? wishlistCount : 0;
   // Sign-in links bring the shopper back to the page they were on.

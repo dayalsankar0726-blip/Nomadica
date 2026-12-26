@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import { Truck } from "lucide-react";
 import { deliveryEstimate, isValidPincode, pinCodeMessage } from "@/lib/products/delivery";
 import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
-import { formatINR } from "@/lib/pricing";
+import { policyFacts } from "@/components/support/policyFacts";
 import { COLORS, FONTS, RADIUS } from "@/components/shop/tokens";
 
 /**
@@ -65,9 +65,7 @@ export function DeliveryCheck() {
             </li>
             <li style={{ color: COLORS.muted }}>{estimate.detail}</li>
             {policy.cod && <li>Cash on delivery available.</li>}
-            <li style={{ color: COLORS.muted }}>
-              Free shipping on orders of {formatINR(policy.freeShippingThreshold)} or more; {formatINR(policy.shippingFee)} below that.
-            </li>
+            <li style={{ color: COLORS.muted }}>{policyFacts(policy).SHIPPING_SHORT}</li>
           </ul>
         )}
       </div>
