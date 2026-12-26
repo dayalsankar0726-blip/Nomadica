@@ -27,7 +27,7 @@ export const MOCK_PRODUCTS: MockProduct[] = [
     name: "Nomad Linen Shirt",
     price: 3499,
     originalPrice: 4999,
-    image: "https://images.unsplash.com/photo-1594938298603-c8148c4b4266?w=600&q=80",
+    image: "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=600&q=80",
     hoverImage: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=600&q=80",
     badge: "New",
     category: "Tops",
@@ -38,10 +38,10 @@ export const MOCK_PRODUCTS: MockProduct[] = [
     sizes: ["XS", "S", "M", "L", "XL"],
     colors: ["#D4C5B0", "#4F6B5A", "#1E1E1E"],
     images: [
-      "https://images.unsplash.com/photo-1594938298603-c8148c4b4266?w=800&q=80",
+      "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=800&q=80",
       "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&q=80",
       "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=800&q=80",
-      "https://images.unsplash.com/photo-1556821840-3a63f15732ce?w=800&q=80",
+      "https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=800&q=80",
     ],
     rating: 4.8,
     reviews: 124,
@@ -157,7 +157,7 @@ export const MOCK_PRODUCTS: MockProduct[] = [
     id: "8",
     name: "Wander Merino Hoodie",
     price: 6299,
-    image: "https://images.unsplash.com/photo-1556821840-3a63f15732ce?w=600&q=80",
+    image: "https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=600&q=80",
     category: "Outerwear",
     productType: "Hoodie",
     handle: "wander-merino-hoodie",
@@ -165,7 +165,7 @@ export const MOCK_PRODUCTS: MockProduct[] = [
     materials: "100% Merino Wool. Machine wash cold on wool cycle.",
     sizes: ["S", "M", "L", "XL"],
     colors: ["#1E1E1E", "#1E1E1E"],
-    images: ["https://images.unsplash.com/photo-1556821840-3a63f15732ce?w=800&q=80"],
+    images: ["https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=800&q=80"],
     rating: 4.8,
     reviews: 73,
     createdAt: "2025-05-28T09:00:00Z",
@@ -174,7 +174,7 @@ export const MOCK_PRODUCTS: MockProduct[] = [
     id: "9",
     name: "Route Linen Shorts",
     price: 2499,
-    image: "https://images.unsplash.com/photo-1612825173281-9a193378527e?w=600&q=80",
+    image: "https://images.unsplash.com/photo-1617952236317-0bd127407984?w=600&q=80",
     badge: "New",
     category: "Bottoms",
     productType: "Shorts",
@@ -183,14 +183,63 @@ export const MOCK_PRODUCTS: MockProduct[] = [
     materials: "100% Linen. Machine wash cold.",
     sizes: ["S", "M", "L", "XL"],
     colors: ["#D4C5B0", "#4F6B5A"],
-    images: ["https://images.unsplash.com/photo-1612825173281-9a193378527e?w=800&q=80"],
+    images: ["https://images.unsplash.com/photo-1617952236317-0bd127407984?w=800&q=80"],
     rating: 4.5,
     reviews: 18,
     createdAt: "2025-05-30T11:00:00Z",
   }
 ];
 
-export function formatProductGraphQL(product: MockProduct) {
+/** A sample product in the Storefront API's shape (plus a few sample-only fields). */
+export interface SampleVariantNode {
+  id: string;
+  title: string;
+  selectedOptions: Array<{ name: string; value: string }>;
+  price: { amount: string; currencyCode: string };
+  compareAtPrice?: { amount: string; currencyCode: string } | null;
+  available: boolean;
+  image?: { url: string } | null;
+}
+
+export interface SampleProductNode {
+  id: string;
+  title: string;
+  description: string;
+  handle: string;
+  category: string;
+  productType: string;
+  collections: { edges: Array<{ node: { title: string; handle: string } }> };
+  badge?: string;
+  rating: number;
+  reviews: number;
+  materials: string;
+  sizes: string[];
+  colors: string[];
+  /** Raw price, for search filtering/sorting. */
+  price: number;
+  originalPrice?: number;
+  createdAt?: string;
+  images: { edges: Array<{ node: { url: string; altText: string } }> };
+  variants: { edges: Array<{ node: SampleVariantNode }> };
+  /** Only set by the local demo shop (lib/content/demo-catalog.ts), like Shopify's fields. */
+  tags?: string[];
+  vendor?: string;
+  options?: Array<{ name: string; values: string[] }>;
+  detailsField?: { value: string };
+  media?: { nodes: Array<{ id: string; image: { url: string } }> };
+}
+
+/** A sample collection in the Storefront API's shape. */
+export interface SampleCollectionNode {
+  id: string;
+  title: string;
+  handle: string;
+  description: string;
+  image: { url: string; altText?: string };
+  products: { edges: Array<{ node: SampleProductNode }> };
+}
+
+export function formatProductGraphQL(product: MockProduct): SampleProductNode {
   return {
     id: product.id,
     title: product.name,
@@ -199,14 +248,10 @@ export function formatProductGraphQL(product: MockProduct) {
     category: product.category,
     productType: product.productType || product.category || "Tops",
     collections: {
-      edges: [
-        {
-          node: {
-            title: product.category,
-            handle: product.category.toLowerCase().replace(/\s+/g, '-')
-          }
-        }
-      ]
+      // The sample collections this product is in (so breadcrumbs link to real pages).
+      edges: MOCK_COLLECTIONS.filter((c) => c.productIds?.includes(product.id)).map((c) => ({
+        node: { title: c.title, handle: c.handle }
+      }))
     },
     badge: product.badge,
     rating: product.rating,
@@ -242,9 +287,9 @@ export function formatProductGraphQL(product: MockProduct) {
   };
 }
 
-export function formatCollectionGraphQL(collection: MockCollection) {
+export function formatCollectionGraphQL(collection: MockCollection): SampleCollectionNode {
   const collectionProducts = MOCK_PRODUCTS.filter(
-    (p) => p.category.toLowerCase() === collection.title.toLowerCase()
+    (p) => collection.productIds?.includes(p.id) || p.category.toLowerCase() === collection.title.toLowerCase()
   );
 
   return {
@@ -269,43 +314,54 @@ export interface MockCollection {
   handle: string;
   description: string;
   image: string;
+  /** Sample products in this collection. */
+  productIds?: string[];
 }
 
+/**
+ * The store's five collections, with the handles the site links to (footer, home page,
+ * /shop/collections). Local demo mode seeds its dashboard collections from this list.
+ */
 export const MOCK_COLLECTIONS: MockCollection[] = [
-  {
-    id: "c1",
-    title: "Adventure and Trekking Collection",
-    handle: "adventure-and-trekking-collection",
-    description: "Built for elevation, rugged terrain, and the spirit of exploration.",
-    image: "https://images.unsplash.com/photo-1594938298603-c8148c4b4266?w=800&q=80",
-  },
-  {
-    id: "c2",
-    title: "Beach Vibes Collection",
-    handle: "beach-vibes-collection",
-    description: "Sun-drenched coastal ease, relaxed fits, and breathable fabrics.",
-    image: "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=800&q=80",
-  },
   {
     id: "c3",
     title: "Destination Collection",
     handle: "destination-collection",
+    productIds: ["4", "7"],
     description: "Iconic destinations translated into wearable keepsakes.",
     image: "https://images.unsplash.com/photo-1551028719-00167b16eac5?w=800&q=80",
   },
   {
+    id: "c5",
+    title: "Wildlife & Safari Collection",
+    handle: "wildlife-and-safari",
+    productIds: ["3", "6", "8"],
+    description: "Inspired by untamed wilderness and safari expeditions.",
+    image: "https://images.unsplash.com/photo-1516426122078-c23e76319801?w=800&q=80",
+  },
+  {
+    id: "c1",
+    title: "Adventure & Trekking Collection",
+    handle: "adventure-and-trekking-collections",
+    productIds: ["2", "3", "6"],
+    description: "Built for elevation, rugged terrain, and the spirit of exploration.",
+    image: "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=800&q=80",
+  },
+  {
     id: "c4",
     title: "Travel Quotes Collection",
-    handle: "travel-quotes-collection",
+    handle: "travel-quotes",
+    productIds: ["5", "8"],
     description: "Words for the wanderer, statements for the curious traveler.",
     image: "https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=800&q=80",
   },
   {
-    id: "c5",
-    title: "Wildlife and Safari Collection",
-    handle: "wildlife-and-safari-collection",
-    description: "Inspired by untamed wilderness and safari expeditions.",
-    image: "https://images.unsplash.com/photo-1516426122078-c23e76319801?w=800&q=80",
+    id: "c2",
+    title: "Beach Vibes Collection",
+    handle: "beach-vibes",
+    productIds: ["1", "5", "9"],
+    description: "Sun-drenched coastal ease, relaxed fits, and breathable fabrics.",
+    image: "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=800&q=80",
   }
 ];
 
@@ -336,7 +392,7 @@ export const MOCK_ORDERS: MockOrder[] = [
     status: "Delivered",
     total: 8998,
     itemsCount: 2,
-    image: "https://images.unsplash.com/photo-1594938298603-c8148c4b4266?w=300&q=80",
+    image: "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=300&q=80",
     email: "arjun.mehta@email.com",
     lineItems: [
       { id: "l1", title: "Nomad Linen Shirt", quantity: 1, price: 3499 },

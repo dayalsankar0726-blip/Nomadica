@@ -1,6 +1,7 @@
 // utils/hooks/useAuth.ts
 
 'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useEffect, useState, useCallback } from 'react';
 
@@ -16,6 +17,8 @@ export interface AuthStatus {
   loading: boolean;
   error: string | null;
   token?: string | null;
+  /** True once the server has confirmed (or rejected) the session in this page view. */
+  verified: boolean;
 }
 
 /**
@@ -64,11 +67,7 @@ export function getStoredAuth(): { isAuthenticated: boolean; user: any; token: s
     }
 
     if (!parsedUser && emailCookie) {
-      parsedUser = {
-        email: emailCookie,
-        firstName: emailCookie.split('@')[0],
-        lastName: 'Traveler',
-      };
+      parsedUser = { email: emailCookie, firstName: '', lastName: '' };
     }
 
     const hasValidToken = !!(token && token.trim().length > 0) || !!(tokenCookie && tokenCookie.trim().length > 0);
@@ -77,7 +76,7 @@ export function getStoredAuth(): { isAuthenticated: boolean; user: any; token: s
     if (hasValidToken || hasValidSession) {
       return {
         isAuthenticated: true,
-        user: parsedUser || (emailCookie ? { email: emailCookie, firstName: emailCookie.split('@')[0], lastName: 'Traveler' } : null),
+        user: parsedUser || (emailCookie ? { email: emailCookie, firstName: '', lastName: '' } : null),
         token: token || tokenCookie || null,
       };
     }
@@ -101,6 +100,7 @@ export function useAuth() {
     loading: true,
     error: null,
     token: null,
+    verified: false,
   });
 
   const checkAuth = useCallback(async () => {
@@ -112,6 +112,7 @@ export function useAuth() {
           loading: false,
           error: null,
           token: null,
+          verified: true,
         });
         return;
       }
@@ -168,6 +169,7 @@ export function useAuth() {
           loading: false,
           error: null,
           token: data.token || prev.token,
+          verified: true,
         }));
       } else {
         // Server confirmed user is not authenticated - clean up all local state
@@ -189,6 +191,7 @@ export function useAuth() {
           loading: false,
           error: null,
           token: null,
+          verified: true,
         });
       }
     } catch (error) {
@@ -199,6 +202,7 @@ export function useAuth() {
         loading: false,
         error: error instanceof Error ? error.message : null,
         token: stored.token,
+        verified: true,
       });
     }
   }, []);
@@ -213,6 +217,7 @@ export function useAuth() {
         loading: false,
         error: null,
         token: stored.token,
+        verified: false,
       });
     }
 
@@ -228,6 +233,7 @@ export function useAuth() {
           user: detail.user !== undefined ? detail.user : prev.user,
           token: detail.token !== undefined ? detail.token : prev.token,
           loading: false,
+          verified: true,
         }));
       }
     };
@@ -243,7 +249,8 @@ export function useAuth() {
   }, [checkAuth]);
 
   const login = () => {
-    window.location.href = '/account/login';
+    const here = window.location.pathname + window.location.search;
+    window.location.href = here.startsWith('/account/') ? '/account/login' : `/account/login?redirect=${encodeURIComponent(here)}`;
   };
 
   const logout = async () => {
@@ -296,6 +303,7 @@ export function useAuth() {
         loading: false,
         error: null,
         token: null,
+        verified: true,
       });
 
       if (typeof window !== 'undefined') {

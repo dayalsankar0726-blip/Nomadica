@@ -1,0 +1,9 @@
+# Files never uploaded when deploying from this computer with the Vercel CLI.
+.env*
+!.env.example
+.claude
+.vscode
+*.pdf
+node_modules
+.next
+coverage

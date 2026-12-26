@@ -1,9 +1,10 @@
 import { getCanonicalUrl } from '../seo/canonical';
+import type { ShopifyArticle } from '../shopify/journal';
 
 /**
  * Builds the BlogPosting schema for structured JSON-LD data
  */
-export function getArticleSchema(article: any) {
+export function getArticleSchema(article: ShopifyArticle | null | undefined) {
   if (!article) return null;
 
   const articleUrl = getCanonicalUrl(`/journal/${article.handle}`);

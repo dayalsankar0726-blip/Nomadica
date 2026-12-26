@@ -1,374 +1,177 @@
 // app/account/login/page.tsx
 "use client";
-import { useState, useEffect, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAuth, getStoredAuth } from "@/utils/hooks/useAuth";
+import { PageLoader } from "@/components/ui/PageLoader";
+import { BusyButton } from "../_components/BusyButton";
+import { PasswordField } from "../_components/PasswordField";
+import { withRedirect } from "../_lib/redirect";
+import { clearStoredRedirect, destinationAfterSignIn, finishPendingWishlist, primeSavedAddress, rememberSession } from "../_lib/clientSession";
 
-const isProductPage = (url?: string | null): boolean => {
-  if (!url) return false;
-  return url.startsWith("/products/") || url.startsWith("/shop/product-details") || url.startsWith("/checkout");
-};
+type LoginError = { message: string; code?: string };
 
 function LoginForm() {
   const searchParams = useSearchParams();
-  const { isAuthenticated, loading: authLoading } = useAuth();
-  const [showPassword, setShowPassword] = useState(false);
-  const [email, setEmail] = useState("");
+  const { isAuthenticated, verified } = useAuth();
+  const [email, setEmail] = useState(searchParams.get("email") || "");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<LoginError | null>(null);
   const [loading, setLoading] = useState(false);
+  const [hadStoredSession, setHadStoredSession] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
 
-  const redirectQuery = searchParams.get("redirect") || searchParams.get("returnUrl");
-  const storedRedirect = typeof window !== "undefined" ? sessionStorage.getItem("nomadica_product_redirect") : null;
-  const targetProductUrl = (redirectQuery && isProductPage(redirectQuery)) 
-    ? redirectQuery 
-    : (storedRedirect && isProductPage(storedRedirect) ? storedRedirect : null);
+  const redirect = searchParams.get("redirect") || searchParams.get("returnUrl");
+  const notice =
+    searchParams.get("reset") === "1"
+      ? "Your password has been changed. Please sign in with your new password."
+      : searchParams.get("expired") === "1"
+        ? "Your session has ended. Please sign in again."
+        : "";
 
-  // If already signed in, NEVER ask to sign in again! Seamlessly redirect using the stored token!
   useEffect(() => {
-    const stored = getStoredAuth();
-    if (isAuthenticated || stored.isAuthenticated) {
-      const destination = targetProductUrl || redirectQuery || "/account/profile";
-      if (typeof window !== "undefined") {
-        sessionStorage.removeItem("nomadica_product_redirect");
-      }
-      window.location.href = destination;
+    // Browser storage is only readable after mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHadStoredSession(getStoredAuth().isAuthenticated);
+  }, []);
+
+  // Already signed in (confirmed by the server): go straight on.
+  useEffect(() => {
+    if (verified && isAuthenticated && !loading) {
+      const destination = destinationAfterSignIn(searchParams);
+      clearStoredRedirect();
+      window.location.replace(destination);
     }
-  }, [isAuthenticated, targetProductUrl, redirectQuery]);
+  }, [verified, isAuthenticated, loading, searchParams]);
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
+    setError(null);
     setLoading(true);
-
     try {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
-
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data.error || "Login failed");
+        setError({ message: data.error || "We couldn't sign you in. Please try again.", code: data.code });
+        setLoading(false);
+        return;
       }
 
-      localStorage.removeItem("nomadica_logged_out");
-      // Persist auth token and user profile into localStorage and cookies
-      if (data.token) {
-        localStorage.setItem("nomadica_customer_token", data.token);
-      }
-      if (data.user) {
-        localStorage.setItem("nomadica_auth_user", JSON.stringify(data.user));
-      }
-      localStorage.setItem("nomadica_is_authenticated", "true");
-      if (typeof document !== "undefined") {
-        document.cookie = "nomadica_auth=true; path=/; max-age=2592000; SameSite=Lax";
-      }
-      window.dispatchEvent(
-        new CustomEvent("auth-state-changed", {
-          detail: { isAuthenticated: true, user: data.user, token: data.token },
-        })
-      );
-
-      // Pre-fetch addresses so autofill is instantly primed in localStorage
-      try {
-        const addrRes = await fetch("/api/customers/addresses");
-        if (addrRes.ok) {
-          const addrData = await addrRes.json();
-          const primaryAddr = addrData.addresses?.find((a: any) => a.default) || addrData.addresses?.[0];
-          if (primaryAddr) {
-            localStorage.setItem("nomadica_saved_address", JSON.stringify(primaryAddr));
-          }
-        }
-      } catch {}
-
-      // Automatically add pending wishlist item to user's wishlist
-      try {
-        const pendingWishlistId = typeof window !== "undefined"
-          ? (sessionStorage.getItem("pending_wishlist_product_id") || localStorage.getItem("pending_wishlist_product_id"))
-          : null;
-        if (pendingWishlistId) {
-          await fetch("/api/wishlist", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ productId: pendingWishlistId }),
-          });
-          sessionStorage.removeItem("pending_wishlist_product_id");
-          localStorage.removeItem("pending_wishlist_product_id");
-        }
-      } catch (err) {
-        console.error("Failed to add pending wishlist item on login:", err);
-      }
-
-      // Redirect back to target product or checkout or profile
-      if (targetProductUrl) {
-        if (typeof window !== "undefined") {
-          sessionStorage.removeItem("nomadica_product_redirect");
-        }
-        window.location.href = targetProductUrl;
-      } else if (redirectQuery) {
-        window.location.href = redirectQuery;
-      } else {
-        if (typeof window !== "undefined") {
-          sessionStorage.removeItem("nomadica_product_redirect");
-        }
-        window.location.href = "/account/profile";
-      }
-    } catch (err: any) {
-      setError(err.message || "An error occurred");
-    } finally {
+      rememberSession(data);
+      await Promise.all([primeSavedAddress(), finishPendingWishlist()]);
+      const destination = destinationAfterSignIn(searchParams);
+      clearStoredRedirect();
+      window.location.assign(destination);
+    } catch {
+      setError({ message: "We couldn't reach the server. Please check your connection and try again." });
       setLoading(false);
     }
   };
 
-  if (isAuthenticated || (typeof window !== "undefined" && getStoredAuth().isAuthenticated)) {
+  if (verified && isAuthenticated) {
     return (
-      <div 
-        style={{ 
-          backgroundColor: "#F5F5F0", 
-          minHeight: "100vh", 
-          display: "flex", 
-          alignItems: "center", 
-          justifyContent: "center" 
-        }}
-      >
-        <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem", color: "rgba(30,30,30,0.6)" }}>
-          Already signed in. Redirecting...
+      <div className="acct-auth-page">
+        <p className="acct-muted" role="status">
+          You&apos;re already signed in. Taking you there…
         </p>
       </div>
     );
   }
+  if (!verified && hadStoredSession) {
+    return <PageLoader label="Checking your session" />;
+  }
+
+  const forgotHref = `/account/forgot-password${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`;
+  const signupHref = withRedirect("/account/signup", redirect);
 
   return (
-    <div 
-      style={{ 
-        backgroundColor: "#F5F5F0", 
-        minHeight: "100vh", 
-        display: "flex", 
-        alignItems: "center", 
-        justifyContent: "center",
-        padding: "2rem 1.5rem"
-      }}
-    >
-      {/* Content Card */}
-      <div 
-        style={{ 
-          backgroundColor: "#FFFFFF", 
-          border: "1px solid rgba(0,0,0,0.06)", 
-          borderRadius: "8px", 
-          padding: "3.5rem 3rem",
-          boxShadow: "0 10px 40px rgba(0,0,0,0.02)",
-          width: "100%",
-          maxWidth: "480px"
-        }}
-      >
-        <div style={{ textAlign: "center", marginBottom: "2.5rem" }}>
-          <h1 
-            style={{ 
-              fontFamily: "'Playfair Display', serif", 
-              fontSize: "2rem", 
-              fontWeight: 600, 
-              color: "#1E1E1E",
-              margin: "0 0 0.5rem"
-            }}
-          >
-            Welcome Back
-          </h1>
-          <p 
-            style={{ 
-              fontFamily: "'Montserrat', sans-serif", 
-              fontSize: "0.85rem", 
-              color: "rgba(30,30,30,0.5)",
-              margin: 0
-            }}
-          >
-            Sign in to your Nomadica account
-          </p>
+    <div className="acct-auth-page">
+      <div className="acct-auth-card">
+        <div style={{ textAlign: "center", marginBottom: "2rem" }}>
+          <h1 className="acct-auth-title">Welcome back</h1>
+          <p className="acct-auth-subtitle">Sign in to your Nomadica account</p>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-          {error && (
-            <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.8rem", color: "#DC2626", margin: 0, fontWeight: 500 }}>
-              {error}
+        <form onSubmit={handleSubmit} className="acct-form" noValidate={false}>
+          {notice && !error && (
+            <p className="acct-alert acct-alert-success" role="status">
+              {notice}
             </p>
           )}
 
-          {/* Email field */}
+          {error && (
+            <div ref={errorRef} tabIndex={-1} role="alert" className="acct-alert acct-alert-error">
+              <p style={{ margin: 0 }}>{error.message}</p>
+              {(error.code === "INVALID_CREDENTIALS" || error.code === "RATE_LIMITED" || error.code === "CUSTOMER_DISABLED") && (
+                <p style={{ margin: "0.4rem 0 0" }}>
+                  <Link href={forgotHref} className="acct-link">
+                    Reset your password
+                  </Link>
+                  {error.code === "INVALID_CREDENTIALS" && (
+                    <>
+                      {" "}or{" "}
+                      <Link href={signupHref} className="acct-link">
+                        create an account
+                      </Link>
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+
           <div>
-            <label 
-              style={{ 
-                display: "block", 
-                fontFamily: "'Montserrat', sans-serif", 
-                fontSize: "0.6875rem", 
-                fontWeight: 700, 
-                letterSpacing: "0.08em", 
-                textTransform: "uppercase", 
-                color: "#1E1E1E",
-                marginBottom: "0.5rem"
-              }}
-            >
+            <label htmlFor="login-email" className="acct-label">
               Email
             </label>
             <input
+              id="login-email"
+              name="email"
               type="email"
+              className="acct-input"
               placeholder="your@email.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              inputMode="email"
+              autoCapitalize="none"
+              spellCheck={false}
               required
-              style={{
-                width: "100%",
-                padding: "0.85rem 1rem",
-                backgroundColor: "#F5F3F0",
-                border: "none",
-                borderRadius: "4px",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.85rem",
-                color: "#1E1E1E",
-                outline: "none"
-              }}
             />
           </div>
 
-          {/* Password field */}
           <div>
-            <label 
-              style={{ 
-                display: "block", 
-                fontFamily: "'Montserrat', sans-serif", 
-                fontSize: "0.6875rem", 
-                fontWeight: 700, 
-                letterSpacing: "0.08em", 
-                textTransform: "uppercase", 
-                color: "#1E1E1E",
-                marginBottom: "0.5rem"
-              }}
-            >
-              Password
-            </label>
-            <div style={{ position: "relative" }}>
-              <input
-                type={showPassword ? "text" : "password"}
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                style={{
-                  width: "100%",
-                  padding: "0.85rem 2.75rem 0.85rem 1rem",
-                  backgroundColor: "#F5F3F0",
-                  border: "none",
-                  borderRadius: "4px",
-                  fontFamily: "'Montserrat', sans-serif",
-                  fontSize: "0.85rem",
-                  color: "#1E1E1E",
-                  outline: "none"
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={{
-                  position: "absolute",
-                  right: "1rem",
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  color: "rgba(30,30,30,0.35)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: 0
-                }}
-              >
-                {/* SVG for Closed Eye / Eye */}
-                {showPassword ? (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                  </svg>
-                ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
-                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
-                    <path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
-                    <line x1="2" x2="22" y1="2" y2="22"/>
-                  </svg>
-                )}
-              </button>
-            </div>
-            
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.5rem" }}>
-              <a 
-                href="#" 
-                onClick={(e) => e.preventDefault()}
-                style={{ 
-                  fontFamily: "'Montserrat', sans-serif", 
-                  fontSize: "0.75rem", 
-                  color: "#C4B5A0", 
-                  textDecoration: "none",
-                  fontWeight: 600
-                }}
-              >
+            <PasswordField
+              id="login-password"
+              label="Password"
+              value={password}
+              onChange={setPassword}
+              autoComplete="current-password"
+              placeholder="Enter your password"
+            />
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.4rem" }}>
+              <Link href={forgotHref} className="acct-link" style={{ fontSize: "0.8rem", padding: "0.5rem 0" }}>
                 Forgot password?
-              </a>
+              </Link>
             </div>
           </div>
 
-          <button 
-            type="submit" 
-            disabled={loading}
-            style={{ 
-              width: "100%", 
-              padding: "0.85rem",
-              backgroundColor: "#C4B5A0",
-              color: "#FFFFFF",
-              border: "none",
-              borderRadius: "4px",
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              cursor: "pointer",
-              transition: "background-color 0.2s",
-              marginTop: "0.5rem"
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "#6B4E37"}
-            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "#C4B5A0"}
-          >
-            {loading ? "Signing In..." : "Sign In"}
-          </button>
+          <BusyButton type="submit" block busy={loading} busyLabel="Signing in…">
+            Sign in
+          </BusyButton>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "1rem", margin: "0.5rem 0" }}>
-            <div style={{ flex: 1, height: "1px", backgroundColor: "rgba(0,0,0,0.06)" }} />
-            <span style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.7rem", color: "rgba(30,30,30,0.35)", fontWeight: 700 }}>OR</span>
-            <div style={{ flex: 1, height: "1px", backgroundColor: "rgba(0,0,0,0.06)" }} />
-          </div>
-
-          <p 
-            style={{ 
-              fontFamily: "'Montserrat', sans-serif", 
-              fontSize: "0.8rem", 
-              color: "rgba(30,30,30,0.6)", 
-              textAlign: "center", 
-              margin: 0 
-            }}
-          >
-            Don't have an account?{" "}
-            <Link 
-              href={targetProductUrl ? `/account/signup?redirect=${encodeURIComponent(targetProductUrl)}` : "/account/signup"} 
-              style={{ 
-                color: "#C4B5A0", 
-                textDecoration: "none", 
-                fontWeight: 600 
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.color = "#6B4E37"}
-              onMouseLeave={(e) => e.currentTarget.style.color = "#C4B5A0"}
-            >
+          <p className="acct-muted" style={{ textAlign: "center" }}>
+            Don&apos;t have an account?{" "}
+            <Link href={signupHref} className="acct-link">
               Create one
             </Link>
           </p>
@@ -380,11 +183,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={
-      <div style={{ backgroundColor: "#F5F5F0", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem", color: "rgba(30,30,30,0.5)" }}>Loading...</p>
-      </div>
-    }>
+    <Suspense fallback={<PageLoader />}>
       <LoginForm />
     </Suspense>
   );

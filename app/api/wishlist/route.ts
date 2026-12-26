@@ -1,9 +1,35 @@
 // app/api/wishlist/route.ts
+import { isColourOption } from '@/lib/products/details';
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_PRODUCTS } from '@/utils/mockData';
+import { sampleFlatProducts } from '@/lib/content/demo-catalog';
 import { cookies } from 'next/headers';
 import { NextResponse, NextRequest } from 'next/server';
+import { catalogSamplesAllowed } from '@/lib/devMocks';
+import { productVisibility } from '@/lib/shopify/visibility';
+import { sampleProductById } from '@/lib/content/demo-catalog';
+
+type Money = { amount?: string; currencyCode?: string };
+
+/** Product fields the wishlist query reads. */
+type WishlistProductFields = {
+  id: string;
+  title: string;
+  handle: string;
+  productType?: string;
+  category?: string;
+  images?: { edges?: Array<{ node?: { url?: string } }> };
+  variants?: { edges?: Array<{ node?: { price?: Money; compareAtPrice?: Money } }> };
+};
+
+/** A Storefront `nodes` result: a ProductVariant (has `product`) or a whole Product. */
+type WishlistNode = WishlistProductFields & {
+  product?: WishlistProductFields;
+  selectedOptions?: Array<{ name: string; value: string }>;
+  price?: Money;
+  compareAtPrice?: Money;
+  image?: { url?: string } | null;
+};
 
 export async function GET(request: Request) {
   const cookieStore = await cookies();
@@ -49,6 +75,7 @@ export async function GET(request: Request) {
               description
               handle
               productType
+              collections(first: 1) { edges { node { handle } } }
               images(first: 2) {
                 edges {
                   node {
@@ -102,6 +129,7 @@ export async function GET(request: Request) {
                 title
                 handle
                 productType
+                collections(first: 1) { edges { node { handle } } }
                 images(first: 2) {
                   edges {
                     node {
@@ -136,17 +164,17 @@ export async function GET(request: Request) {
           }
         }
       `;
-      const data = await client.request<{ nodes: any[] }>(query, { ids: productIds });
+      const data = await client.request<{ nodes: Array<WishlistNode | null> }>(query, { ids: productIds });
+      const { shown } = await productVisibility();
       const wishlistProducts = (data.nodes || [])
-        .filter((node: any) => node !== null && node !== undefined)
-        .map((node: any) => {
+        .filter((node): node is WishlistNode => node !== null && node !== undefined && shown(node.product ?? node))
+        .map((node: WishlistNode) => {
           const isVariant = !!node.product;
           
           if (isVariant) {
             // Mapping for ProductVariant node
-            const parent = node.product;
-            const colorOption = node.selectedOptions?.find((o: any) => o.name === 'Color')?.value;
-            const sizeOption = node.selectedOptions?.find((o: any) => o.name === 'Size')?.value;
+            const parent = node.product as WishlistProductFields;
+            const colorOption = node.selectedOptions?.find((o) => isColourOption(o.name))?.value;
             
             return {
               id: node.id,
@@ -185,7 +213,13 @@ export async function GET(request: Request) {
   }
 
   // Find products matching the wishlisted IDs
-  const wishlistProducts = MOCK_PRODUCTS.filter(p => productIds.includes(p.id));
+  // Sample data is for local development only; production shows an error instead of fake items.
+  if (!catalogSamplesAllowed()) {
+    return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
+  }
+
+  const { shown } = await productVisibility();
+  const wishlistProducts = sampleFlatProducts().filter(p => productIds.includes(p.id) && shown(sampleProductById(p.id)));
 
   return NextResponse.json({
     wishlist: wishlistProducts
@@ -232,7 +266,8 @@ export async function POST(request: NextRequest) {
       maxAge: 60 * 60 * 24 * 30
     });
 
-    const wishlistProducts = MOCK_PRODUCTS.filter(p => productIds.includes(p.id));
+    const { shown } = await productVisibility();
+    const wishlistProducts = sampleFlatProducts().filter(p => productIds.includes(p.id) && shown(sampleProductById(p.id)));
 
     return NextResponse.json({
       wishlist: wishlistProducts,

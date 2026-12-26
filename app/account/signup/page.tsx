@@ -1,461 +1,312 @@
 // app/account/signup/page.tsx
 "use client";
-import { useState, useEffect, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAuth, getStoredAuth } from "@/utils/hooks/useAuth";
+import { PageLoader } from "@/components/ui/PageLoader";
+import { BusyButton } from "../_components/BusyButton";
+import { PasswordField } from "../_components/PasswordField";
+import { withRedirect } from "../_lib/redirect";
+import { isValidEmail, normalizeIndianMobile, passwordProblem } from "../_lib/validation";
+import { clearStoredRedirect, destinationAfterSignIn, finishPendingWishlist, rememberSession } from "../_lib/clientSession";
 
-const isProductPage = (url?: string | null): boolean => {
-  if (!url) return false;
-  return url.startsWith("/products/") || url.startsWith("/shop/product-details") || url.startsWith("/checkout");
-};
+type FieldErrors = Partial<Record<"email" | "password" | "confirm" | "phone", string>>;
 
 function SignupForm() {
   const searchParams = useSearchParams();
-  const { isAuthenticated, loading: authLoading } = useAuth();
-  const [showPassword, setShowPassword] = useState(false);
+  const { isAuthenticated, verified } = useAuth();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [error, setError] = useState("");
+  const [acceptsMarketing, setAcceptsMarketing] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [error, setError] = useState<{ message: string; code?: string } | null>(null);
+  const [verifyMessage, setVerifyMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [hadStoredSession, setHadStoredSession] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
 
-  const redirectQuery = searchParams.get("redirect") || searchParams.get("returnUrl");
-  const storedRedirect = typeof window !== "undefined" ? sessionStorage.getItem("nomadica_product_redirect") : null;
-  const targetProductUrl = (redirectQuery && isProductPage(redirectQuery)) 
-    ? redirectQuery 
-    : (storedRedirect && isProductPage(storedRedirect) ? storedRedirect : null);
+  const redirect = searchParams.get("redirect") || searchParams.get("returnUrl");
 
-  // If already signed in, redirect immediately!
   useEffect(() => {
-    const stored = getStoredAuth();
-    if (isAuthenticated || stored.isAuthenticated) {
-      const destination = targetProductUrl || redirectQuery || "/account/profile";
-      if (typeof window !== "undefined") {
-        sessionStorage.removeItem("nomadica_product_redirect");
-      }
-      window.location.href = destination;
+    // Browser storage is only readable after mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHadStoredSession(getStoredAuth().isAuthenticated);
+  }, []);
+
+  useEffect(() => {
+    if (verified && isAuthenticated && !loading) {
+      const destination = destinationAfterSignIn(searchParams);
+      clearStoredRedirect();
+      window.location.replace(destination);
     }
-  }, [isAuthenticated, targetProductUrl, redirectQuery]);
+  }, [verified, isAuthenticated, loading, searchParams]);
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+
+  const setField = (field: keyof FieldErrors, message?: string) =>
+    setFieldErrors((prev) => ({ ...prev, [field]: message }));
+
+  const checkConfirm = () => {
+    if (confirmPassword && confirmPassword !== password) setField("confirm", "The passwords don't match.");
+    else setField("confirm", undefined);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
-    setLoading(true);
-
-    if (password !== confirmPassword) {
-      setError("Passwords do not match");
-      setLoading(false);
+    setError(null);
+    const errors: FieldErrors = {};
+    if (!isValidEmail(email)) errors.email = "Please enter a valid email address.";
+    const problem = passwordProblem(password);
+    if (problem) errors.password = problem;
+    if (password !== confirmPassword) errors.confirm = "The passwords don't match.";
+    if (phone.trim() && !normalizeIndianMobile(phone)) errors.phone = "Please enter a 10-digit Indian mobile number, or leave it blank.";
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      const first = errors.email ? "signup-email" : errors.phone ? "signup-phone" : errors.password ? "signup-password" : "signup-confirm";
+      document.getElementById(first)?.focus();
       return;
     }
 
+    setLoading(true);
     try {
       const response = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ firstName, lastName, email, password }),
+        body: JSON.stringify({ firstName, lastName, email: email.trim(), password, phone: phone.trim(), acceptsMarketing }),
       });
-
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data.error || "Signup failed");
+        setError({ message: data.error || "We couldn't create your account. Please try again.", code: data.code });
+        setLoading(false);
+        return;
+      }
+      if (data.verifyEmail) {
+        setVerifyMessage(data.message);
+        setLoading(false);
+        return;
       }
 
-      localStorage.removeItem("nomadica_logged_out");
-      // Persist auth token and user profile into localStorage and cookies
-      if (data.token) {
-        localStorage.setItem("nomadica_customer_token", data.token);
-      }
-      if (data.user) {
-        localStorage.setItem("nomadica_auth_user", JSON.stringify(data.user));
-      }
-      localStorage.setItem("nomadica_is_authenticated", "true");
-      if (typeof document !== "undefined") {
-        document.cookie = "nomadica_auth=true; path=/; max-age=2592000; SameSite=Lax";
-      }
-      window.dispatchEvent(
-        new CustomEvent("auth-state-changed", {
-          detail: { isAuthenticated: true, user: data.user, token: data.token },
-        })
-      );
-
-      // Automatically add pending wishlist item to user's wishlist
-      try {
-        const pendingWishlistId = typeof window !== "undefined"
-          ? (sessionStorage.getItem("pending_wishlist_product_id") || localStorage.getItem("pending_wishlist_product_id"))
-          : null;
-        if (pendingWishlistId) {
-          await fetch("/api/wishlist", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ productId: pendingWishlistId }),
-          });
-          sessionStorage.removeItem("pending_wishlist_product_id");
-          localStorage.removeItem("pending_wishlist_product_id");
-        }
-      } catch (err) {
-        console.error("Failed to add pending wishlist item on signup:", err);
-      }
-
-      if (targetProductUrl) {
-        if (typeof window !== "undefined") {
-          sessionStorage.removeItem("nomadica_product_redirect");
-        }
-        window.location.href = targetProductUrl;
-      } else if (redirectQuery) {
-        window.location.href = redirectQuery;
-      } else {
-        if (typeof window !== "undefined") {
-          sessionStorage.removeItem("nomadica_product_redirect");
-        }
-        window.location.href = "/account/profile";
-      }
-    } catch (err: any) {
-      setError(err.message || "An error occurred");
-    } finally {
+      rememberSession(data);
+      await finishPendingWishlist();
+      const destination = destinationAfterSignIn(searchParams);
+      clearStoredRedirect();
+      window.location.assign(destination);
+    } catch {
+      setError({ message: "We couldn't reach the server. Please check your connection and try again." });
       setLoading(false);
     }
   };
 
-  if (isAuthenticated || (typeof window !== "undefined" && getStoredAuth().isAuthenticated)) {
+  if (verified && isAuthenticated) {
     return (
-      <div 
-        style={{ 
-          backgroundColor: "#F5F5F0", 
-          minHeight: "100vh", 
-          display: "flex", 
-          alignItems: "center", 
-          justifyContent: "center" 
-        }}
-      >
-        <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem", color: "rgba(30,30,30,0.6)" }}>
-          Already signed in. Redirecting...
+      <div className="acct-auth-page">
+        <p className="acct-muted" role="status">
+          You&apos;re signed in. Taking you there…
         </p>
+      </div>
+    );
+  }
+  if (!verified && hadStoredSession) return <PageLoader label="Checking your session" />;
+
+  const loginHref = withRedirect("/account/login", redirect);
+  const loginWithEmail = `${loginHref}${loginHref.includes("?") ? "&" : "?"}email=${encodeURIComponent(email.trim())}`;
+
+  if (verifyMessage) {
+    return (
+      <div className="acct-auth-page">
+        <div className="acct-auth-card" style={{ textAlign: "center" }}>
+          <h1 className="acct-auth-title">Check your email</h1>
+          <p className="acct-auth-subtitle" role="status" style={{ margin: "1rem 0 1.5rem" }}>
+            {verifyMessage}
+          </p>
+          <Link href={loginHref} className="acct-btn">
+            Back to sign in
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div 
-      style={{ 
-        backgroundColor: "#F5F5F0", 
-        minHeight: "100vh", 
-        display: "flex", 
-        alignItems: "center", 
-        justifyContent: "center",
-        padding: "2rem 1.5rem"
-      }}
-    >
-      {/* Content Card */}
-      <div 
-        style={{ 
-          backgroundColor: "#FFFFFF", 
-          border: "1px solid rgba(0,0,0,0.06)", 
-          borderRadius: "8px", 
-          padding: "3.5rem 3rem",
-          boxShadow: "0 10px 40px rgba(0,0,0,0.02)",
-          width: "100%",
-          maxWidth: "480px"
-        }}
-      >
-        <div style={{ textAlign: "center", marginBottom: "2.5rem" }}>
-          <h1 
-            style={{ 
-              fontFamily: "'Playfair Display', serif", 
-              fontSize: "2rem", 
-              fontWeight: 600, 
-              color: "#1E1E1E",
-              margin: "0 0 0.5rem"
-            }}
-          >
-            Join Nomadica
-          </h1>
-          <p 
-            style={{ 
-              fontFamily: "'Montserrat', sans-serif", 
-              fontSize: "0.85rem", 
-              color: "rgba(30,30,30,0.5)",
-              margin: 0
-            }}
-          >
-            Create your account to start shopping
-          </p>
+    <div className="acct-auth-page">
+      <div className="acct-auth-card">
+        <div style={{ textAlign: "center", marginBottom: "2rem" }}>
+          <h1 className="acct-auth-title">Join Nomadica</h1>
+          <p className="acct-auth-subtitle">Create your account to save favourites and track orders</p>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+        <form onSubmit={handleSubmit} className="acct-form" noValidate>
           {error && (
-            <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.8rem", color: "#DC2626", margin: 0, fontWeight: 500 }}>
-              {error}
-            </p>
+            <div ref={errorRef} tabIndex={-1} role="alert" className="acct-alert acct-alert-error">
+              <p style={{ margin: 0 }}>{error.message}</p>
+              {error.code === "EMAIL_TAKEN" && (
+                <p style={{ margin: "0.4rem 0 0" }}>
+                  <Link href={loginWithEmail} className="acct-link">
+                    Sign in instead
+                  </Link>{" "}
+                  or{" "}
+                  <Link href={`/account/forgot-password?email=${encodeURIComponent(email.trim())}`} className="acct-link">
+                    reset your password
+                  </Link>
+                </p>
+              )}
+            </div>
           )}
 
-          {/* First / Last name grid */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+          <div className="acct-grid-2">
             <div>
-              <label 
-                style={{ 
-                  display: "block", 
-                  fontFamily: "'Montserrat', sans-serif", 
-                  fontSize: "0.6875rem", 
-                  fontWeight: 700, 
-                  letterSpacing: "0.08em", 
-                  textTransform: "uppercase", 
-                  color: "#1E1E1E",
-                  marginBottom: "0.5rem"
-                }}
-              >
-                First Name
+              <label htmlFor="signup-first" className="acct-label">
+                First name
               </label>
               <input
-                type="text"
+                id="signup-first"
+                name="given-name"
+                className="acct-input"
                 placeholder="First name"
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
+                autoComplete="given-name"
                 required
-                style={{
-                  width: "100%",
-                  padding: "0.85rem 1rem",
-                  backgroundColor: "#F5F3F0",
-                  border: "none",
-                  borderRadius: "4px",
-                  fontFamily: "'Montserrat', sans-serif",
-                  fontSize: "0.85rem",
-                  color: "#1E1E1E",
-                  outline: "none"
-                }}
+                maxLength={100}
               />
             </div>
             <div>
-              <label 
-                style={{ 
-                  display: "block", 
-                  fontFamily: "'Montserrat', sans-serif", 
-                  fontSize: "0.6875rem", 
-                  fontWeight: 700, 
-                  letterSpacing: "0.08em", 
-                  textTransform: "uppercase", 
-                  color: "#1E1E1E",
-                  marginBottom: "0.5rem"
-                }}
-              >
-                Last Name
+              <label htmlFor="signup-last" className="acct-label">
+                Last name
               </label>
               <input
-                type="text"
+                id="signup-last"
+                name="family-name"
+                className="acct-input"
                 placeholder="Last name"
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
+                autoComplete="family-name"
                 required
-                style={{
-                  width: "100%",
-                  padding: "0.85rem 1rem",
-                  backgroundColor: "#F5F3F0",
-                  border: "none",
-                  borderRadius: "4px",
-                  fontFamily: "'Montserrat', sans-serif",
-                  fontSize: "0.85rem",
-                  color: "#1E1E1E",
-                  outline: "none"
-                }}
+                maxLength={100}
               />
             </div>
           </div>
 
-          {/* Email field */}
           <div>
-            <label 
-              style={{ 
-                display: "block", 
-                fontFamily: "'Montserrat', sans-serif", 
-                fontSize: "0.6875rem", 
-                fontWeight: 700, 
-                letterSpacing: "0.08em", 
-                textTransform: "uppercase", 
-                color: "#1E1E1E",
-                marginBottom: "0.5rem"
-              }}
-            >
+            <label htmlFor="signup-email" className="acct-label">
               Email
             </label>
             <input
+              id="signup-email"
+              name="email"
               type="email"
+              className="acct-input"
               placeholder="your@email.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              onBlur={() => setField("email", email && !isValidEmail(email) ? "Please enter a valid email address." : undefined)}
+              autoComplete="email"
+              inputMode="email"
+              autoCapitalize="none"
+              spellCheck={false}
               required
-              style={{
-                width: "100%",
-                padding: "0.85rem 1rem",
-                backgroundColor: "#F5F3F0",
-                border: "none",
-                borderRadius: "4px",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.85rem",
-                color: "#1E1E1E",
-                outline: "none"
-              }}
+              aria-invalid={fieldErrors.email ? true : undefined}
+              aria-describedby={fieldErrors.email ? "signup-email-error" : undefined}
             />
+            {fieldErrors.email && (
+              <p id="signup-email-error" className="acct-field-error">
+                {fieldErrors.email}
+              </p>
+            )}
           </div>
 
-          {/* Password field */}
           <div>
-            <label 
-              style={{ 
-                display: "block", 
-                fontFamily: "'Montserrat', sans-serif", 
-                fontSize: "0.6875rem", 
-                fontWeight: 700, 
-                letterSpacing: "0.08em", 
-                textTransform: "uppercase", 
-                color: "#1E1E1E",
-                marginBottom: "0.5rem"
-              }}
-            >
-              Password
-            </label>
-            <div style={{ position: "relative" }}>
-              <input
-                type={showPassword ? "text" : "password"}
-                placeholder="Create a password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                style={{
-                  width: "100%",
-                  padding: "0.85rem 2.75rem 0.85rem 1rem",
-                  backgroundColor: "#F5F3F0",
-                  border: "none",
-                  borderRadius: "4px",
-                  fontFamily: "'Montserrat', sans-serif",
-                  fontSize: "0.85rem",
-                  color: "#1E1E1E",
-                  outline: "none"
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={{
-                  position: "absolute",
-                  right: "1rem",
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  color: "rgba(30,30,30,0.35)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: 0
-                }}
-              >
-                {showPassword ? (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                  </svg>
-                ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
-                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
-                    <path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
-                    <line x1="2" x2="22" y1="2" y2="22"/>
-                  </svg>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Confirm Password field */}
-          <div>
-            <label 
-              style={{ 
-                display: "block", 
-                fontFamily: "'Montserrat', sans-serif", 
-                fontSize: "0.6875rem", 
-                fontWeight: 700, 
-                letterSpacing: "0.08em", 
-                textTransform: "uppercase", 
-                color: "#1E1E1E",
-                marginBottom: "0.5rem"
-              }}
-            >
-              Confirm Password
+            <label htmlFor="signup-phone" className="acct-label">
+              Mobile number <span className="acct-label-optional">(optional)</span>
             </label>
             <input
-              type={showPassword ? "text" : "password"}
-              placeholder="Confirm your password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-              style={{
-                width: "100%",
-                padding: "0.85rem 1rem",
-                backgroundColor: "#F5F3F0",
-                border: "none",
-                borderRadius: "4px",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.85rem",
-                color: "#1E1E1E",
-                outline: "none"
-              }}
+              id="signup-phone"
+              name="tel"
+              type="tel"
+              className="acct-input"
+              placeholder="10-digit mobile number"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              onBlur={() => setField("phone", phone.trim() && !normalizeIndianMobile(phone) ? "Please enter a 10-digit Indian mobile number, or leave it blank." : undefined)}
+              autoComplete="tel-national"
+              inputMode="tel"
+              maxLength={16}
+              aria-invalid={fieldErrors.phone ? true : undefined}
+              aria-describedby={fieldErrors.phone ? "signup-phone-error" : "signup-phone-hint"}
             />
+            {fieldErrors.phone ? (
+              <p id="signup-phone-error" className="acct-field-error">
+                {fieldErrors.phone}
+              </p>
+            ) : (
+              <p id="signup-phone-hint" className="acct-hint">
+                For delivery updates about your orders.
+              </p>
+            )}
           </div>
 
-          <button 
-            type="submit" 
-            disabled={loading}
-            style={{ 
-              width: "100%", 
-              padding: "0.85rem",
-              backgroundColor: "#C4B5A0",
-              color: "#FFFFFF",
-              border: "none",
-              borderRadius: "4px",
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              cursor: "pointer",
-              transition: "background-color 0.2s",
-              marginTop: "0.5rem"
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "#6B4E37"}
-            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "#C4B5A0"}
-          >
-            {loading ? "Creating Account..." : "Create Account"}
-          </button>
+          <PasswordField
+            id="signup-password"
+            label="Password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="new-password"
+            placeholder="Create a password"
+            showRules
+            error={fieldErrors.password}
+          />
 
-          <div style={{ display: "flex", alignItems: "center", gap: "1rem", margin: "0.5rem 0" }}>
-            <div style={{ flex: 1, height: "1px", backgroundColor: "rgba(0,0,0,0.06)" }} />
-            <span style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.7rem", color: "rgba(30,30,30,0.35)", fontWeight: 700 }}>OR</span>
-            <div style={{ flex: 1, height: "1px", backgroundColor: "rgba(0,0,0,0.06)" }} />
-          </div>
-
-          <p 
-            style={{ 
-              fontFamily: "'Montserrat', sans-serif", 
-              fontSize: "0.8rem", 
-              color: "rgba(30,30,30,0.6)", 
-              textAlign: "center", 
-              margin: 0 
+          <PasswordField
+            id="signup-confirm"
+            label="Confirm password"
+            value={confirmPassword}
+            onChange={(v) => {
+              setConfirmPassword(v);
+              if (fieldErrors.confirm && v === password) setField("confirm", undefined);
             }}
-          >
+            onBlur={checkConfirm}
+            autoComplete="new-password"
+            placeholder="Type it again"
+            error={fieldErrors.confirm}
+          />
+
+          <label className="acct-checkbox" htmlFor="signup-marketing">
+            <input
+              id="signup-marketing"
+              type="checkbox"
+              checked={acceptsMarketing}
+              onChange={(e) => setAcceptsMarketing(e.target.checked)}
+            />
+            <span>Email me about new collections and offers. You can unsubscribe at any time.</span>
+          </label>
+
+          <BusyButton type="submit" block busy={loading} busyLabel="Creating account…">
+            Create account
+          </BusyButton>
+
+          <p className="acct-muted" style={{ fontSize: "0.75rem", textAlign: "center" }}>
+            By creating an account, you agree to our{" "}
+            <Link href="/support/terms" className="acct-link">
+              Terms of Service
+            </Link>{" "}
+            and{" "}
+            <Link href="/support/privacy-policy" className="acct-link">
+              Privacy Policy
+            </Link>
+            .
+          </p>
+
+          <p className="acct-muted" style={{ textAlign: "center" }}>
             Already have an account?{" "}
-            <Link 
-              href={targetProductUrl ? `/account/login?redirect=${encodeURIComponent(targetProductUrl)}` : "/account/login"} 
-              style={{ 
-                color: "#C4B5A0", 
-                textDecoration: "none", 
-                fontWeight: 600 
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.color = "#6B4E37"}
-              onMouseLeave={(e) => e.currentTarget.style.color = "#C4B5A0"}
-            >
+            <Link href={loginHref} className="acct-link">
               Sign in
             </Link>
           </p>
@@ -467,11 +318,7 @@ function SignupForm() {
 
 export default function SignupPage() {
   return (
-    <Suspense fallback={
-      <div style={{ backgroundColor: "#F5F5F0", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem", color: "rgba(30,30,30,0.5)" }}>Loading...</p>
-      </div>
-    }>
+    <Suspense fallback={<PageLoader />}>
       <SignupForm />
     </Suspense>
   );

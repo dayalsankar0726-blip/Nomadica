@@ -1,7 +1,7 @@
 // components/journal/ShareButtons.tsx
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import { Copy, Check, Share2 } from "lucide-react";
 
 interface ShareButtonsProps {
@@ -9,33 +9,30 @@ interface ShareButtonsProps {
   url?: string;
 }
 
+const noopSubscribe = () => () => {};
+
 export function ShareButtons({ title = "", url = "" }: ShareButtonsProps) {
   const [copied, setCopied] = useState(false);
-  const [shareUrl, setShareUrl] = useState(url);
-  const [canNativeShare, setCanNativeShare] = useState(false);
+  // Native share sheet support; false during server render, read from the browser after hydration.
+  const canNativeShare = useSyncExternalStore(
+    noopSubscribe,
+    () => typeof navigator.share === "function",
+    () => false
+  );
 
-  useEffect(() => {
-    if (url) {
-      setShareUrl(url);
-    } else if (typeof window !== "undefined") {
-      setShareUrl(window.location.href);
-    }
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      setCanNativeShare(true);
-    }
-  }, [url]);
-
-  const activeUrl = shareUrl || (typeof window !== "undefined" ? window.location.href : "");
+  // Only used inside click handlers, so reading window here never affects rendered output.
+  const activeUrl = url || (typeof window !== "undefined" ? window.location.href : "");
   const activeTitle = title || (typeof document !== "undefined" ? document.title : "Nomadica Journal");
 
   const openSharePopup = (targetUrl: string, width = 600, height = 450) => {
     if (typeof window === "undefined") return;
     const left = window.screen.width / 2 - width / 2;
     const top = window.screen.height / 2 - height / 2;
+    // noopener/noreferrer: the share site gets no handle back to this page.
     window.open(
       targetUrl,
       "_blank",
-      `toolbar=no, location=no, directories=no, status=no, menubar=no, scrollbars=no, resizable=no, copyhistory=no, width=${width}, height=${height}, top=${top}, left=${left}`
+      `noopener,noreferrer,width=${width},height=${height},top=${top},left=${left}`
     );
   };
 
@@ -90,7 +87,7 @@ export function ShareButtons({ title = "", url = "" }: ShareButtonsProps) {
           title: activeTitle,
           url: activeUrl,
         });
-      } catch (err) {
+      } catch {
         // User cancelled or share failed, silent fallback
       }
     }
@@ -286,7 +283,8 @@ export function ShareButtons({ title = "", url = "" }: ShareButtonsProps) {
           </button>
           
           {copied && (
-            <span 
+            <span
+              aria-hidden="true"
               style={{
                 position: "absolute",
                 bottom: "48px",
@@ -307,6 +305,10 @@ export function ShareButtons({ title = "", url = "" }: ShareButtonsProps) {
               Link copied!
             </span>
           )}
+          {/* Announced to screen readers; the visual tooltip above is hidden from them. */}
+          <span role="status" aria-live="polite" className="sr-only">
+            {copied ? "Link copied" : ""}
+          </span>
         </div>
       </div>
     </div>

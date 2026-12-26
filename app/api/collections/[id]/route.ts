@@ -1,8 +1,9 @@
 // app/api/collections/[id]/route.ts
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_COLLECTIONS } from '@/utils/mockData';
+import { sampleCollectionById } from '@/lib/content/demo-catalog';
 import { NextResponse } from 'next/server';
+import { catalogSamplesAllowed } from '@/lib/devMocks';
 
 export async function GET(
   request: Request,
@@ -36,21 +37,17 @@ export async function GET(
     console.error(`Failed to fetch live collection ${id}, falling back to mock:`, error);
   }
 
-  // Fallback to mock collection details
-  const collection = MOCK_COLLECTIONS.find(c => c.id === id);
+  // Sample data is for local development only; production shows an error instead of fake items.
+  if (!catalogSamplesAllowed()) {
+    return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
+  }
+
+  // Sample collection details (in local development: the demo dashboard's published ones)
+  const collection = sampleCollectionById(id);
   if (!collection) {
     return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
   }
 
-  return NextResponse.json({
-    collection: {
-      id: collection.id,
-      title: collection.title,
-      handle: collection.handle,
-      description: collection.description,
-      image: {
-        url: collection.image
-      }
-    }
-  });
+  const { title, handle, description, image } = collection;
+  return NextResponse.json({ collection: { id: collection.id, title, handle, description, image } });
 }

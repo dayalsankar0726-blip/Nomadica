@@ -3,12 +3,16 @@
 interface SnowballLoaderProps {
   color?: string;
   size?: "sm" | "md" | "lg";
+  /** Read out to screen readers. */
+  label?: string;
 }
 
-export default function SnowballLoader({ color = "#1E1E1E", size = "md" }: SnowballLoaderProps) {
+export default function SnowballLoader({ color = "#1E1E1E", size = "md", label = "Loading" }: SnowballLoaderProps) {
   const dotSize = size === "sm" ? 6 : size === "lg" ? 12 : 8;
   return (
     <div
+      role="status"
+      aria-live="polite"
       style={{
         display: "flex",
         gap: `${dotSize * 0.75}px`,
@@ -17,9 +21,11 @@ export default function SnowballLoader({ color = "#1E1E1E", size = "md" }: Snowb
         padding: "2rem",
       }}
     >
+      <span className="sr-only-text">{label}</span>
       {[0, 1, 2].map((i) => (
         <span
           key={i}
+          aria-hidden="true"
           style={{
             width: `${dotSize}px`,
             height: `${dotSize}px`,
@@ -36,7 +42,7 @@ export default function SnowballLoader({ color = "#1E1E1E", size = "md" }: Snowb
 
 export function CardSkeleton() {
   return (
-    <div>
+    <div aria-hidden="true">
       <div
         style={{
           aspectRatio: "3/4",

@@ -1,167 +1,110 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // app/api/auth/login/route.ts
-import { ShopifyAuth } from '@/lib/shopify/auth';
-import { ShopifyStorefrontClient } from '@/lib/shopify/client';
-import { getEnvironment } from '@/utils/env';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { devSamplesEnabled } from '@/lib/devMocks';
+import { allowLoginAttempt, setSessionCookies, storefrontClient } from '../_lib/session';
 
-export async function GET() {
-  try {
-    const env = getEnvironment();
-    if (!env.isDev) {
-      return NextResponse.json(
-        { error: 'OAuth login only available in development' },
-        { status: 400 }
-      );
-    }
-
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-    const redirectUri = `${appUrl}/api/auth/callback`;
-    const scopes = ShopifyAuth.getRequiredScopes();
-    const authUrl = ShopifyAuth.getAuthorizationUrl(scopes, redirectUri);
-
-    return NextResponse.redirect(authUrl);
-  } catch (error) {
-    console.error('OAuth login redirect failed:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Internal Server Error' },
-      { status: 500 }
-    );
-  }
-}
+const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
 export async function POST(request: Request) {
   try {
-    const { email, password } = await request.json();
+    const body = await request.json().catch(() => ({}));
+    const email = typeof body?.email === 'string' ? body.email.trim() : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
 
     if (!email || !password) {
+      return NextResponse.json({ error: 'Please enter your email and password.' }, { status: 400 });
+    }
+
+    if (!allowLoginAttempt(request, email)) {
       return NextResponse.json(
-        { error: 'Email and password are required' },
-        { status: 400 }
+        { error: 'Too many sign-in attempts. Please wait a few minutes, or reset your password.', code: 'RATE_LIMITED' },
+        { status: 429, headers: { 'Retry-After': '120' } }
       );
     }
 
-    const env = getEnvironment();
-    const storefrontToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
-
-    const isStorefrontConfigured = !!env.shopUrl && !!storefrontToken && storefrontToken.trim() !== '';
-
-    if (isStorefrontConfigured) {
+    const client = storefrontClient();
+    if (client) {
       try {
-        const client = new ShopifyStorefrontClient(env.shopUrl!, storefrontToken!);
-        const mutation = `
-          mutation CustomerLogin($input: CustomerAccessTokenCreateInput!) {
+        const data = await client.request(
+          `mutation CustomerLogin($input: CustomerAccessTokenCreateInput!) {
             customerAccessTokenCreate(input: $input) {
-              customerAccessToken {
-                accessToken
-                expiresAt
-              }
-              customerUserErrors {
-                field
-                message
-                code
-              }
+              customerAccessToken { accessToken expiresAt }
+              customerUserErrors { field message code }
             }
-          }
-        `;
-
-        const data = await client.request(mutation, {
-          input: { email, password }
-        });
+          }`,
+          { input: { email, password } }
+        );
 
         const payload = data?.customerAccessTokenCreate;
-        if (payload?.customerUserErrors && payload.customerUserErrors.length > 0) {
-          const errorMessage = payload.customerUserErrors.map((e: any) => e.message).join(', ');
-          return NextResponse.json({ error: errorMessage }, { status: 400 });
-        }
-
+        const errors: Array<{ code?: string; message?: string }> = payload?.customerUserErrors || [];
         const accessToken = payload?.customerAccessToken?.accessToken;
-        if (!accessToken) {
-          return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
+        if (errors.length > 0 || !accessToken) {
+          if (errors.some((e) => e.code === 'CUSTOMER_DISABLED')) {
+            return NextResponse.json(
+              { error: "This account hasn't been activated yet. Please use the link in your welcome email, or reset your password.", code: 'CUSTOMER_DISABLED' },
+              { status: 403 }
+            );
+          }
+          return NextResponse.json(
+            { error: "That email and password don't match an account.", code: 'INVALID_CREDENTIALS' },
+            { status: 401 }
+          );
         }
 
-        const cookieStore = await cookies();
-        cookieStore.set('customer_access_token', accessToken, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          path: '/',
-        });
+        await setSessionCookies(accessToken, email);
 
-        cookieStore.set('customer_email', email, {
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          path: '/',
-        });
-
-        cookieStore.set('nomadica_auth', 'true', {
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          path: '/',
-          maxAge: 60 * 60 * 24 * 30
-        });
+        // The customer's real name, so pages don't show a placeholder before the next session check.
+        let profile: { firstName?: string | null; lastName?: string | null; phone?: string | null } = {};
+        try {
+          const profileData = await client.request(
+            `query LoginProfile($customerAccessToken: String!) {
+              customer(customerAccessToken: $customerAccessToken) { firstName lastName phone }
+            }`,
+            { customerAccessToken: accessToken }
+          );
+          profile = profileData?.customer || {};
+        } catch {}
 
         return NextResponse.json({
           success: true,
           token: accessToken,
           user: {
             email,
-            firstName: email.split('@')[0],
-            lastName: 'Traveler'
-          }
+            firstName: profile.firstName || '',
+            lastName: profile.lastName || '',
+            phone: profile.phone || '',
+          },
         });
       } catch (err: unknown) {
-        console.error('Shopify customer login failed, falling back to mock:', err);
+        console.error('[auth] Shopify customer login failed:', err instanceof Error ? err.message : err);
+        return NextResponse.json({ error: 'Sign-in is unavailable right now. Please try again in a moment.' }, { status: 502 });
       }
     }
 
-    // Mock Fallback Mode
+    // Sample sign-in exists only for local development without Shopify credentials.
+    if (!devSamplesEnabled()) {
+      return NextResponse.json({ error: 'Sign-in is not configured' }, { status: 503 });
+    }
+
     const mockToken = `mock_customer_token_${Date.now()}`;
+    await setSessionCookies(mockToken, email);
     const cookieStore = await cookies();
-    cookieStore.set('customer_access_token', mockToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 30
-    });
-
-    cookieStore.set('customer_email', email, {
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 30
-    });
-
-    cookieStore.set('nomadica_auth', 'true', {
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 30
-    });
-
+    let saved: Record<string, string> | null = null;
+    try {
+      saved = JSON.parse(cookieStore.get('mock_profile')?.value || 'null');
+    } catch {}
     const mockProfile = {
-      email: email,
-      firstName: email.split('@')[0],
-      lastName: 'Traveler',
-      phone: ''
+      email,
+      firstName: saved && saved.email === email ? saved.firstName || '' : email.split('@')[0],
+      lastName: saved && saved.email === email ? saved.lastName || '' : '',
+      phone: saved && saved.email === email ? saved.phone || '' : '',
     };
+    cookieStore.set('mock_profile', JSON.stringify(mockProfile), { path: '/', maxAge: THIRTY_DAYS });
 
-    // Save a mock profile in cookies
-    cookieStore.set('mock_profile', JSON.stringify(mockProfile), {
-      path: '/',
-      maxAge: 60 * 60 * 24 * 30
-    });
-
-    return NextResponse.json({
-      success: true,
-      token: mockToken,
-      user: mockProfile
-    });
-
+    return NextResponse.json({ success: true, token: mockToken, user: mockProfile });
   } catch (error) {
-    console.error('Login error:', error);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    console.error('Login error:', error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: 'Something went wrong. Please try again.' }, { status: 500 });
   }
 }

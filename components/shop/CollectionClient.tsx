@@ -1,433 +1,341 @@
 "use client";
-import { useState, useEffect, useMemo } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ProductCard from "@/components/shop/ProductCard";
 import { api } from "@/components/api/api";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { groupProducts } from "@/utils/productGroup";
 import { ShopFilterBar } from "@/components/shop/ShopFilterBar";
-import { 
-  matchesCategoryFilter, 
-  matchesColorFilter, 
-  matchesSizeFilter, 
-  sortProducts, 
-  extractCollectionOptions,
-  normalizeCollectionKey,
-  CANONICAL_COLLECTION_TITLES,
-  DEFAULT_COLLECTION_OPTIONS
-} from "@/utils/productFilters";
+import { matchesCategoryFilter, sortProducts } from "@/utils/productFilters";
+import {
+  buildFilterOptions,
+  groupHasColor,
+  groupHasSize,
+  listingQueryString,
+  mapProductNode,
+  parseListingState,
+  shopifySort,
+  sortLabel,
+  type ListingSort,
+  type ListingState,
+} from "@/lib/products/listing";
+import { COLORS, FONTS, RADIUS } from "@/components/shop/tokens";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { bannerBackground, pageBanner, type PageBannerKey } from "@/lib/settings/page-banners";
 
-const sortOptions = ["Featured", "Price: Low to High", "Price: High to Low", "Newest"];
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
-interface CollectionClientProps {
-  categoryParam: string;
-  initialProducts?: any[];
-  initialCollectionTitle?: string;
-  initialCategories?: { title: string; handle: string }[];
+export type ListingSource = "all" | "collection" | "new" | "best";
+
+interface PageInfo {
+  hasNextPage: boolean;
+  endCursor: string | null;
 }
 
-function getInitialCategoryTitle(
-  param?: string | null,
-  initialTitle?: string | null,
-  query?: string | null
-): string[] {
-  const candidate = (initialTitle && initialTitle.trim())
-    ? initialTitle.trim()
-    : (param && param.toLowerCase() !== "all" ? param : query);
+interface CollectionClientProps {
+  source: ListingSource;
+  /** Collection handle (source "collection"). */
+  collectionHandle?: string;
+  /** The collection's name (source "collection"). Other pages use the heading from Logo & banners. */
+  title?: string;
+  /** First page from the server (Storefront product nodes), so the page doesn't refetch it. */
+  initialNodes?: any[];
+  initialPageInfo?: PageInfo;
+}
 
-  if (!candidate || candidate.toLowerCase() === "all") return [];
+const PAGE_SIZE = 24;
 
-  const norm = normalizeCollectionKey(candidate);
-  if (norm && CANONICAL_COLLECTION_TITLES[norm]) {
-    return [CANONICAL_COLLECTION_TITLES[norm]];
+/** Which banner in the dashboard (Logo & banners) belongs to each listing. */
+const BANNER: Record<ListingSource, PageBannerKey> = { all: "shop", new: "newArrivals", best: "bestSellers", collection: "collection" };
+
+/** One page of products from /api/products. */
+async function fetchListingPage(opts: {
+  source: ListingSource;
+  collectionHandle?: string;
+  sort: ListingSort;
+  after?: string | null;
+}): Promise<{ nodes: any[]; pageInfo: PageInfo }> {
+  const params = new URLSearchParams({ first: String(PAGE_SIZE) });
+  if (opts.after) params.set("after", opts.after);
+  if (opts.source === "collection" && opts.collectionHandle) params.set("collection", opts.collectionHandle);
+  if (opts.source === "new" || opts.source === "best") {
+    params.set("list", opts.source);
+    params.set("chosen", "1");
   }
-
-  if (initialTitle && initialTitle.trim()) {
-    return [initialTitle.trim()];
+  const isCollection = opts.source !== "all";
+  // New arrivals / best sellers keep their own order unless the shopper picks a sort.
+  if (!(isCollection && opts.source !== "collection" && opts.sort === "featured")) {
+    const { sortKey, reverse } = shopifySort(opts.sort, isCollection);
+    if (sortKey) params.set("sort", sortKey);
+    if (reverse !== undefined) params.set("reverse", String(reverse));
   }
-
-  const clean = candidate.replace(/[-_]+/g, " ").trim();
-  const formatted = clean
-    .split(" ")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(" ");
-  return [formatted.toLowerCase().endsWith("collection") ? formatted : `${formatted} Collection`];
+  const res = await fetch(`/api/products?${params}`);
+  if (!res.ok) throw new Error(`Products request failed (${res.status})`);
+  const data = await res.json();
+  return {
+    nodes: (data?.products?.edges ?? []).map((e: any) => e.node).filter(Boolean),
+    pageInfo: data?.products?.pageInfo ?? { hasNextPage: false, endCursor: null },
+  };
 }
 
 export default function CollectionClient({
-  categoryParam,
-  initialProducts,
-  initialCollectionTitle,
-  initialCategories
+  source,
+  collectionHandle,
+  title: collectionTitle,
+  initialNodes,
+  initialPageInfo,
 }: CollectionClientProps) {
+  const { banners } = useSiteSettings().settings;
+  const banner = pageBanner(banners, BANNER[source]);
+  const title = collectionTitle ?? banner.title;
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const queryCategory = searchParams ? searchParams.get("category") : null;
+  const defaultSort: ListingSort = source === "new" ? "newest" : "featured";
+  const state = useMemo(() => parseListingState(searchParams, defaultSort), [searchParams, defaultSort]);
 
-  const [categories, setCategories] = useState<{ title: string; handle: string }[]>(
-    initialCategories || DEFAULT_COLLECTION_OPTIONS.map((title) => ({
-      title,
-      handle: title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")
-    }))
-  );
+  const [nodes, setNodes] = useState<any[]>(initialNodes ?? []);
+  const [pageInfo, setPageInfo] = useState<PageInfo>(initialPageInfo ?? { hasNextPage: false, endCursor: null });
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(initialNodes ? "ready" : "loading");
+  const [moreStatus, setMoreStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [mockups, setMockups] = useState<Record<string, any>>({});
+  const [collectionsList, setCollectionsList] = useState<{ title: string; handle: string }[]>([]);
   const [collectionEdges, setCollectionEdges] = useState<any[]>([]);
-  const [sortBy, setSortBy] = useState("Featured");
-  const [loading, setLoading] = useState(!initialProducts);
-  const [productsState, setProductsState] = useState<any[]>(initialProducts || []);
-  const [mockups, setMockups] = useState<Record<string, string>>({});
-  const [configurations, setConfigurations] = useState<any[]>([]);
+  const loadedSort = useRef<ListingSort | null>(initialNodes ? defaultSort : null);
+  const requestId = useRef(0);
 
-  const [selectedCategory, setSelectedCategory] = useState<string[]>(() => {
-    return getInitialCategoryTitle(categoryParam, initialCollectionTitle, queryCategory);
-  });
-  const [selectedSize, setSelectedSize] = useState<string[]>([]);
-  const [selectedColor, setSelectedColor] = useState<string[]>([]);
+  /** Writes the listing state to the URL (shareable, survives Back). */
+  const updateState = useCallback(
+    (patch: Partial<ListingState>) => {
+      const next = { ...state, ...patch };
+      const qs = listingQueryString(next, searchParams?.toString() ?? "", defaultSort);
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [state, searchParams, pathname, router, defaultSort],
+  );
 
-  useEffect(() => {
-    if (categoryParam && categoryParam.toLowerCase() !== "all") {
-      const initial = getInitialCategoryTitle(categoryParam, initialCollectionTitle);
-      if (initial.length > 0) {
-        setSelectedCategory(initial);
-      }
-    } else if (queryCategory && queryCategory.toLowerCase() !== "all") {
-      const initial = getInitialCategoryTitle(null, null, queryCategory);
-      if (initial.length > 0) {
-        setSelectedCategory(initial);
-      }
-    }
-  }, [categoryParam, initialCollectionTitle, queryCategory]);
-
-  // Fetch mockups on mount
-  useEffect(() => {
-    const fetchMockups = async () => {
-      try {
-        const mRes = await api.mockups.get();
-        setMockups(mRes?.mockups || {});
-        if (mRes?.configurations && Array.isArray(mRes.configurations)) {
-          setConfigurations(mRes.configurations);
-        }
-      } catch (err) {
-        console.error("Failed to load mockups in CollectionClient:", err);
-      }
-    };
-    fetchMockups();
-  }, []);
-
-// Fetch collections list on mount if not provided
-useEffect(() => {
-  if (initialCategories) return;
-
-  const fetchCollections = async () => {
+  const loadFirstPage = useCallback(async (sort: ListingSort) => {
+    const id = ++requestId.current;
+    setStatus("loading");
     try {
-      const res = await api.collections.list();
-      const edges = res?.collections?.edges || [];
-
-      setCollectionEdges(edges);
-
-      const list = edges.map((edge: any) => ({
-        title: edge.node.title,
-        handle: edge.node.handle,
-      }));
-
-      setCategories(list);
-
-      // Ensure selectedCategory matches the exact title from the fetched collections
-      const currentTarget = categoryParam || initialCollectionTitle || "";
-      if (currentTarget && currentTarget.toLowerCase() !== "all") {
-        const targetNorm = normalizeCollectionKey(currentTarget);
-        const matched = list.find((c: any) => {
-          return (
-            normalizeCollectionKey(c.handle) === targetNorm ||
-            normalizeCollectionKey(c.title) === targetNorm
-          );
-        });
-        if (matched) {
-          setSelectedCategory([matched.title]);
-        }
-      }
+      const page = await fetchListingPage({ source, collectionHandle, sort });
+      if (id !== requestId.current) return;
+      setNodes(page.nodes);
+      setPageInfo(page.pageInfo);
+      loadedSort.current = sort;
+      setStatus("ready");
     } catch (err) {
-      console.error("Failed to fetch collections list:", err);
-      setCategories([]);
+      console.error("Failed to load products:", err);
+      if (id === requestId.current) setStatus("error");
+    }
+  }, [source, collectionHandle]);
+
+  // Load (or reload) when the sort changes; the server sends the first page in default order.
+  useEffect(() => {
+    if (loadedSort.current === state.sort && status !== "error") return;
+    void loadFirstPage(state.sort);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.sort, loadFirstPage]);
+
+  const loadMore = async () => {
+    if (!pageInfo.hasNextPage || moreStatus === "loading") return;
+    setMoreStatus("loading");
+    const id = requestId.current;
+    try {
+      const page = await fetchListingPage({ source, collectionHandle, sort: state.sort, after: pageInfo.endCursor });
+      if (id !== requestId.current) return;
+      setNodes((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        return [...prev, ...page.nodes.filter((n) => !seen.has(n.id))];
+      });
+      setPageInfo(page.pageInfo);
+      setMoreStatus("idle");
+    } catch (err) {
+      console.error("Failed to load more products:", err);
+      setMoreStatus("error");
     }
   };
 
-  fetchCollections();
-}, [initialCategories, categoryParam, initialCollectionTitle]);
-
-
-  // Load products client-side if initialProducts is not provided (fallback)
-  // Or if the user changes the selected collection away from the initial collection
+  // Product-type configuration (groups colours into one card) and, on /shop, the collections.
   useEffect(() => {
-    if (!initialProducts) {
-      const loadProducts = async () => {
-        setLoading(true);
-        try {
-          const isAll = categoryParam.toLowerCase() === "all";
-          let res;
-          if (isAll) {
-            res = await api.products.list(50);
-          } else {
-            res = await api.collections.getByHandle(categoryParam, 50);
-          }
+    api.mockups
+      .get()
+      .then((res: any) => setMockups(res?.mockups || {}))
+      .catch((err: unknown) => console.error("Failed to load product types:", err));
+    if (source !== "all") return;
+    api.collections
+      .list()
+      .then((res: any) => {
+        const edges = res?.collections?.edges || [];
+        setCollectionEdges(edges);
+        setCollectionsList(edges.map((e: any) => ({ title: e.node.title, handle: e.node.handle })));
+      })
+      .catch((err: unknown) => console.error("Failed to load collections:", err));
+  }, [source]);
 
-          const edges = res?.collectionByHandle?.products?.edges || res?.products?.edges || [];
-          const mapped = edges.map((edge: any) => {
-            const node = edge.node;
-            const priceVal = node.price || parseFloat(node.variants?.edges?.[0]?.node?.price?.amount || '0');
-            const origPriceVal = node.originalPrice || (node.variants?.edges?.[0]?.node?.compareAtPrice ? parseFloat(node.variants?.edges?.[0]?.node?.compareAtPrice?.amount || '0') : undefined);
-            return {
-              id: node.id,
-              name: node.title,
-              handle: node.handle,
-              price: priceVal,
-              originalPrice: origPriceVal,
-              image: node.images?.edges?.[0]?.node?.url || node.image?.url || node.image || '',
-              hoverImage: node.images?.edges?.[1]?.node?.url || node.images?.edges?.[0]?.node?.url || node.image?.url || node.image || '',
-              badge: node.badge,
-              category: node.productType || node.category || 'Tops',
-              productType: node.productType || node.category || 'Tops',
-              productTypeConfig: node.productTypeConfig,
-              metafieldProductType: node.metafieldProductType,
-              productTypeConfiguration: node.productTypeConfiguration,
-              createdAt: node.createdAt || '',
-              collections: [
-                ...(node.collections?.edges?.flatMap((e: any) => [e.node.title, e.node.handle]) || []),
-                ...(node.category ? [node.category] : []),
-                ...(node.productType ? [node.productType] : [])
-              ],
-              tags: node.tags || [],
-              options: node.options || [],
-              sizes: node.sizes || node.options?.find((o: any) => o.name?.toLowerCase() === "size")?.values || [],
-              colors: node.colors || [],
-              variants: node.variants,
-            };
-          }) || [];
-          setProductsState(mapped);
-        } catch (err) {
-          console.error("Failed to load collection products client-side:", err);
-        } finally {
-          setLoading(false);
-        }
-      };
+  const products = useMemo(
+    () => nodes.map((n) => mapProductNode(n, source === "collection" && collectionHandle ? [title, collectionHandle] : [])),
+    [nodes, source, collectionHandle, title],
+  );
 
-      loadProducts();
-      return;
-    }
-
-    // When initialProducts is provided:
-    // If user changes category or clears filters, load full catalog so other collections display
-    const isInitialOnly =
-      selectedCategory.length === 1 &&
-      (normalizeCollectionKey(selectedCategory[0]) === normalizeCollectionKey(categoryParam) ||
-       normalizeCollectionKey(selectedCategory[0]) === normalizeCollectionKey(initialCollectionTitle || ""));
-
-    if (!isInitialOnly && productsState.length <= initialProducts.length) {
-      api.products.list(100).then((res) => {
-        const edges = res?.products?.edges || [];
-        if (edges.length > 0) {
-          const mapped = edges.map((edge: any) => {
-            const node = edge.node;
-            const priceVal = node.price || parseFloat(node.variants?.edges?.[0]?.node?.price?.amount || '0');
-            const origPriceVal = node.originalPrice || (node.variants?.edges?.[0]?.node?.compareAtPrice ? parseFloat(node.variants?.edges?.[0]?.node?.compareAtPrice?.amount || '0') : undefined);
-            return {
-              id: node.id,
-              name: node.title,
-              handle: node.handle,
-              price: priceVal,
-              originalPrice: origPriceVal,
-              image: node.images?.edges?.[0]?.node?.url || node.image?.url || node.image || '',
-              hoverImage: node.images?.edges?.[1]?.node?.url || node.images?.edges?.[0]?.node?.url || node.image?.url || node.image || '',
-              badge: node.badge,
-              category: node.productType || node.category || 'Tops',
-              productType: node.productType || node.category || 'Tops',
-              productTypeConfig: node.productTypeConfig,
-              metafieldProductType: node.metafieldProductType,
-              productTypeConfiguration: node.productTypeConfiguration,
-              createdAt: node.createdAt || '',
-              collections: [
-                ...(node.collections?.edges?.flatMap((e: any) => [e.node.title, e.node.handle]) || []),
-                ...(node.category ? [node.category] : []),
-                ...(node.productType ? [node.productType] : [])
-              ],
-              tags: node.tags || [],
-              options: node.options || [],
-              sizes: node.sizes || node.options?.find((o: any) => o.name?.toLowerCase() === "size")?.values || [],
-              colors: node.colors || [],
-              variants: node.variants,
-            };
-          });
-          setProductsState(mapped);
-        }
-      }).catch(console.error);
-    }
-  }, [categoryParam, initialProducts, selectedCategory, initialCollectionTitle, productsState.length]);
-
-const enrichedProducts = useMemo(() => {
-  if (!productsState || productsState.length === 0) return [];
-  if (!collectionEdges || collectionEdges.length === 0) return productsState;
-
-  return productsState.map((p) => {
-    const rawCols: string[] = Array.isArray(p.collections)
-      ? p.collections
-      : p.collections?.edges
-      ? p.collections.edges.flatMap((e: any) => [e?.node?.title, e?.node?.handle].filter(Boolean))
-      : [];
-    const extraCollections = [...rawCols];
-
-    for (const cEdge of collectionEdges) {
-      const colNode = cEdge.node;
-
-      const hasProd = colNode.products?.edges?.some(
-        (pe: any) =>
-          pe.node?.id === p.id ||
-          pe.node?.handle === p.handle
-      );
-
-      if (hasProd) {
-        if (!extraCollections.includes(colNode.title)) {
-          extraCollections.push(colNode.title);
-        }
-
-        if (!extraCollections.includes(colNode.handle)) {
-          extraCollections.push(colNode.handle);
+  // Collection membership from the collections list (for the Collection filter on /shop).
+  const enriched = useMemo(() => {
+    if (collectionEdges.length === 0) return products;
+    return products.map((p) => {
+      const extra = [...p.collections];
+      for (const { node } of collectionEdges) {
+        if (node.products?.edges?.some((pe: any) => pe.node?.id === p.id || pe.node?.handle === p.handle)) {
+          if (!extra.includes(node.title)) extra.push(node.title);
+          if (!extra.includes(node.handle)) extra.push(node.handle);
         }
       }
-    }
+      return { ...p, collections: extra };
+    });
+  }, [products, collectionEdges]);
 
-    return {
-      ...p,
-      collections: extraCollections,
-    };
-  });
-}, [productsState, collectionEdges]);
-
-/*
- * Keep this calculation before the loading return.
- * Hooks must execute in the same order on every render. */
-// 1. First apply the collection filter to raw products if any collection filter is active
-const collectionFilteredProducts = useMemo(() => {
-  if (!selectedCategory || selectedCategory.length === 0) return enrichedProducts;
-  return enrichedProducts.filter((product) => matchesCategoryFilter(product, selectedCategory));
-}, [enrichedProducts, selectedCategory]);
-
-// 2. Then group the resulting products by Product Type Configuration metaobject
-const groupedProducts = useMemo(() => {
-  return groupProducts(collectionFilteredProducts, mockups);
-}, [collectionFilteredProducts, mockups]);
-
-// Derive dynamic Collection options strictly from dynamically fetched Shopify collections
-const collectionFilterOptions = useMemo(() => {
-  return extractCollectionOptions(
-    categories,
-    collectionEdges,
-    enrichedProducts,
-    configurations
+  const selectedCollections = useMemo(() => (source === "all" ? state.collections : []), [source, state.collections]);
+  const collectionFiltered = useMemo(
+    () => (selectedCollections.length === 0 ? enriched : enriched.filter((p) => matchesCategoryFilter(p, selectedCollections))),
+    [enriched, selectedCollections],
   );
-}, [categories, collectionEdges, enrichedProducts, configurations]);
+  const grouped = useMemo(() => groupProducts(collectionFiltered, mockups), [collectionFiltered, mockups]);
+  const filterOptions = useMemo(() => buildFilterOptions(grouped), [grouped]);
 
-if (loading) {
-  return <PageLoader />;
-}
+  const finalProducts = useMemo(() => {
+    const filtered = grouped.filter((g) => groupHasSize(g, state.sizes) && groupHasColor(g, state.colors));
+    // "Featured" keeps the store's order for new arrivals / best sellers.
+    if (state.sort === "featured" && (source === "new" || source === "best")) return filtered;
+    return sortProducts(filtered, sortLabel(state.sort));
+  }, [grouped, state.sizes, state.colors, state.sort, source]);
 
-  // 3. Apply color and size filtering on grouped products
-  const filteredProducts = groupedProducts.filter((product) => {
-    if (!matchesColorFilter(product, selectedColor)) return false;
-    if (!matchesSizeFilter(product, selectedSize)) return false;
-    return true;
-  });
-
-  // 4. Apply sorting (Featured defaults to highest color count first; Newest sorts by date/ID)
-  const finalProducts = sortProducts(filteredProducts, sortBy);
-
-  const isAll = (categoryParam.toLowerCase() === "all");
-  const pageTitle = initialCollectionTitle || (
-    selectedCategory.length === 1
-      ? selectedCategory[0]
-      : selectedCategory.length > 1
+  const pageTitle =
+    source === "all" && selectedCollections.length === 1
+      ? selectedCollections[0]
+      : source === "all" && selectedCollections.length > 1
         ? "Selected Collections"
-        : (isAll ? "All Collections" : (categoryParam.charAt(0).toUpperCase() + categoryParam.slice(1)))
+        : title;
+
+  const clearAll = () => updateState({ sort: defaultSort, sizes: [], colors: [], collections: [] });
+  const hasFilters = state.sizes.length > 0 || state.colors.length > 0 || selectedCollections.length > 0;
+
+  const button = (label: string, onClick: () => void, disabled = false) => (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="shop-focus"
+      style={{
+        padding: "0.75rem 1.75rem",
+        backgroundColor: COLORS.brown,
+        color: "#FFFFFF",
+        border: "none",
+        borderRadius: RADIUS.control,
+        cursor: disabled ? "wait" : "pointer",
+        fontFamily: FONTS.sans,
+        fontSize: "0.875rem",
+        fontWeight: 600,
+        letterSpacing: "0.04em",
+      }}
+    >
+      {label}
+    </button>
   );
-  const pageLabel = selectedCategory.length > 0 ? "Collection" : (isAll ? "Explore" : "Collection");
+
+  const message = (heading: string, body: string, action?: ReactNode, role?: "alert") => (
+    <div role={role} style={{ textAlign: "center", padding: "3rem 0", fontFamily: FONTS.sans }}>
+      <p style={{ fontSize: "1.125rem", color: COLORS.charcoal, fontWeight: 600, marginBottom: "0.5rem" }}>{heading}</p>
+      <p style={{ fontSize: "0.9rem", color: COLORS.muted, marginBottom: "1.5rem" }}>{body}</p>
+      {action}
+    </div>
+  );
 
   return (
-    <div style={{ paddingTop: "0px", minHeight: "100vh", backgroundColor: "#FAF9F7" }}>
-      {/* Header */}
+    <div style={{ minHeight: "100vh", backgroundColor: COLORS.page }}>
+      {/* Header: shorter on phones so products show above the fold */}
       <div
+        className="h-[18vh] min-h-[120px] md:h-[35vh]"
         style={{
-          height: "35vh",
           borderBottom: "1px solid rgba(30,30,30,0.1)",
-          padding: "3rem 1.5rem 2rem",
-          backgroundImage: "url('/shop-header.jpg')",
+          padding: "1.5rem 1rem",
+          backgroundImage: bannerBackground(banners, BANNER[source]),
           backgroundSize: "cover",
           backgroundPosition: "center",
-          backgroundRepeat: "no-repeat",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
         }}
       >
-        <div style={{ maxWidth: "1400px", margin: "0 auto" }}>
-          <h1 style={{ fontFamily: "'Playfair Display', sans-serif", textAlign: "center", fontSize: "clamp(2.5rem, 3vw, 4rem)", color: "#1E1E1E", letterSpacing: "-0.02em", paddingTop: "4%" }}>
+        <div style={{ maxWidth: "1400px", margin: "0 auto", textAlign: "center" }}>
+          <h1 style={{ fontFamily: FONTS.serif, fontSize: "clamp(1.9rem, 3vw, 4rem)", color: COLORS.charcoal, letterSpacing: "-0.02em", margin: 0 }}>
             {pageTitle}
           </h1>
-          <p style={{ fontFamily: "'Montserrat', sans-serif", textAlign: "center", fontSize: "0.75rem", letterSpacing: "0.2em", textTransform: "uppercase", color: "#1E1E1E", marginBottom: "0.5rem" }}>
-            {pageLabel}
-          </p>
+          {banner.text && (
+            <p style={{ fontFamily: FONTS.sans, fontSize: "0.75rem", letterSpacing: "0.2em", textTransform: "uppercase", color: COLORS.charcoal, margin: "0.5rem 0 0" }}>
+              {banner.text}
+            </p>
+          )}
         </div>
       </div>
 
-      <ShopFilterBar 
-        categories={collectionFilterOptions}
-        selectedCategory={selectedCategory}
-        setSelectedCategory={setSelectedCategory}
-        selectedSize={selectedSize}
-        setSelectedSize={setSelectedSize}
-        selectedColor={selectedColor}
-        setSelectedColor={setSelectedColor}
-        sortBy={sortBy}
-        setSortBy={setSortBy}
-        productCount={finalProducts.length}
-        categoryLabel="Collection"
+      <ShopFilterBar
+        categories={source === "all" ? collectionsList.map((c) => c.title) : undefined}
+        selectedCategory={selectedCollections}
+        setSelectedCategory={source === "all" ? (collections) => updateState({ collections }) : undefined}
+        sizeOptions={filterOptions.sizes}
+        colorOptions={filterOptions.colors}
+        selectedSize={state.sizes}
+        setSelectedSize={(sizes) => updateState({ sizes })}
+        selectedColor={state.colors}
+        setSelectedColor={(colors) => updateState({ colors })}
+        sortBy={state.sort}
+        setSortBy={(sort) => updateState({ sort })}
+        onClearAll={clearAll}
+        productCount={status === "ready" ? finalProducts.length : -1}
+        hasMore={pageInfo.hasNextPage}
+        pageFilterLabel={source === "all" ? undefined : pageTitle}
+        onClearPageFilter={source === "all" ? undefined : () => router.push("/shop")}
       />
 
-      {/* Products Grid */}
-      <div style={{ maxWidth: "1400px", margin: "0 auto", padding: "4rem 1.5rem" }}>
-        {finalProducts.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "4rem 0", fontFamily: "'Montserrat', sans-serif" }}>
-            <p style={{ fontSize: "1.125rem", color: "#1E1E1E", fontWeight: 500, marginBottom: "0.5rem" }}>
-              No products found
-            </p>
-            <p style={{ fontSize: "0.875rem", color: "rgba(30, 30, 30, 0.5)", marginBottom: "1.5rem" }}>
-              Try adjusting your filter selections or clearing filters.
-            </p>
-            <button
-              onClick={() => {
-                setSelectedCategory([]);
-                setSelectedSize([]);
-                setSelectedColor([]);
-              }}
-              style={{
-                padding: "0.625rem 1.5rem",
-                backgroundColor: "#1E1E1E",
-                color: "#FFFFFF",
-                border: "none",
-                borderRadius: "4px",
-                cursor: "pointer",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.875rem",
-                fontWeight: 600,
-              }}
-            >
-              Clear All Filters
-            </button>
-          </div>
+      <div style={{ maxWidth: "1400px", margin: "0 auto", padding: "1.5rem 0.75rem 4rem" }} className="sm:px-6 sm:pt-10">
+        {status === "loading" ? (
+          <PageLoader />
+        ) : status === "error" ? (
+          message(
+            "We couldn't load products",
+            "Please check your connection and try again.",
+            button("Retry", () => void loadFirstPage(state.sort)),
+            "alert",
+          )
+        ) : finalProducts.length === 0 ? (
+          hasFilters
+            ? message("No products match these filters", pageInfo.hasNextPage ? "Try other filters, or load more products." : "Try other filters or clear them.", (
+                <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap" }}>
+                  {button("Clear all filters", clearAll)}
+                  {pageInfo.hasNextPage && button(moreStatus === "loading" ? "Loading…" : "Load more products", () => void loadMore(), moreStatus === "loading")}
+                </div>
+              ))
+            : message("No products here yet", "Please check back soon, or browse the whole shop.", (
+                <Link href="/shop" className="shop-focus" style={{ color: COLORS.brown, fontFamily: FONTS.sans, fontWeight: 600 }}>Browse all products</Link>
+              ))
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {finalProducts.map((p: any) => (
-              <ProductCard
-                key={p.groupKey || p.id}
-                {...p}
-                selectedColors={selectedColor}
-              />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
+              {finalProducts.map((p: any) => (
+                <ProductCard key={p.groupKey || p.id} {...p} selectedColors={state.colors} />
+              ))}
+            </div>
+            {pageInfo.hasNextPage && (
+              <div style={{ textAlign: "center", marginTop: "2.5rem" }}>
+                {moreStatus === "error" && (
+                  <p role="alert" style={{ fontFamily: FONTS.sans, fontSize: "0.875rem", color: COLORS.error, marginBottom: "0.75rem" }}>
+                    We couldn&apos;t load more products. Please try again.
+                  </p>
+                )}
+                {button(moreStatus === "loading" ? "Loading…" : moreStatus === "error" ? "Try again" : "Load more", () => void loadMore(), moreStatus === "loading")}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

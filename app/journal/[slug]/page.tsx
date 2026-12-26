@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { getArticleByHandle, getBlogArticles, getReadingTime, ShopifyArticle } from '@/lib/shopify/journal';
+import { getArticleByHandle, getRelatedArticles, getReadingTime } from '@/lib/shopify/journal';
 import { constructMetadata } from '@/lib/seo/metadata';
 import { getArticleSchema } from '@/lib/schema/article';
 import { getBreadcrumbSchema } from '@/lib/schema/breadcrumb';
 import JsonLd from '@/components/seo/JsonLd';
 import { ShareButtons } from '@/components/journal/ShareButtons';
+import JournalCard, { formatJournalDate } from '@/components/journal/JournalCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,18 +18,19 @@ interface PageProps {
 export async function generateMetadata({ params }: PageProps) {
   const { slug } = await params;
   const article = await getArticleByHandle(slug);
-  
+
   if (!article) {
     return constructMetadata({
       title: 'Article Not Found | Nomadica Journal',
       description: 'The requested article could not be found.',
       path: `/journal/${slug}`,
+      noIndex: true,
     });
   }
 
   return constructMetadata({
     title: `${article.title} | Nomadica Journal`,
-    description: article.excerpt || `Read ${article.title} on Nomadica Journal.`,
+    description: article.excerpt || `Read ${article.title} on the Nomadica Journal.`,
     path: `/journal/${slug}`,
     ogImage: article.image?.url || '/Nomadica.jpg',
     type: 'article',
@@ -43,19 +45,10 @@ export default async function ArticlePage({ params }: PageProps) {
     notFound();
   }
 
-  // Fetch other blog articles for the bottom section
-  const { articles: allArticles } = await getBlogArticles(5);
-  const otherArticles = (allArticles as ShopifyArticle[])
-    .filter((a: ShopifyArticle) => a.id !== article.id)
-    .slice(0, 3);
-
-  const dateFormatted = new Date(article.publishedAt).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
-
+  const related = await getRelatedArticles(article, 3);
+  const dateFormatted = formatJournalDate(article.publishedAt);
   const readingTime = getReadingTime(article.contentHtml);
+  const author = article.authorV2?.name;
 
   const articleSchema = getArticleSchema(article);
   const breadcrumbSchema = getBreadcrumbSchema([
@@ -69,118 +62,88 @@ export default async function ArticlePage({ params }: PageProps) {
       <JsonLd schema={articleSchema} />
       <JsonLd schema={breadcrumbSchema} />
 
-      <main className="w-full max-w-[1800px] px-2 pt-5 pb-16 sm:px-8 flex flex-col items-center">
-        <div className="w-full px-6 lg:px-12">
-          <Link 
-            href="/journal" 
-            className="inline-flex items-center gap-2 text-xs font-bold tracking-wider uppercase text-black/40 hover:text-black transition-colors duration-300"
-          >
-            <span>&larr;</span> Back to Articles
-          </Link>
-        </div>
-        <div style={{ height: "28px" }}></div>
- 
-        {/* 2. Cover Image (Situated above the title) */}
+      <main className="w-full max-w-[1400px] px-4 pt-6 pb-16 sm:px-8 flex flex-col items-center">
+        {/* Breadcrumb */}
+        <nav aria-label="Breadcrumb" className="w-full max-w-5xl mb-6">
+          <ol className="flex flex-wrap items-center gap-2 list-none p-0 m-0 font-['Montserrat',_sans-serif] text-xs text-[rgba(30,30,30,0.75)]">
+            <li>
+              <Link href="/" className="hover:underline text-[rgba(30,30,30,0.75)]">Home</Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <Link href="/journal" className="hover:underline text-[rgba(30,30,30,0.75)]">Journal</Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" className="text-[#1E1E1E] line-clamp-1 max-w-[60vw]">{article.title}</li>
+          </ol>
+        </nav>
+
+        {/* Cover image: full width up to the reading column's wide max */}
         {article.image?.url && (
-          <div className="relative w-250 aspect-[16/9] overflow-hidden rounded-3xl bg-[#FFFFFF] border border-black/5 shadow-sm mb-12">
+          <div className="relative w-full max-w-5xl aspect-[16/9] overflow-hidden rounded-2xl sm:rounded-3xl bg-[#FFFFFF] border border-black/5 shadow-sm mb-10">
             <Image
               src={article.image.url}
-              alt={article.image.altText || article.title}
+              alt={article.image.altText || ''}
               fill
               priority
-              sizes="(max-width: 1024px) 120vw, 1400px"
-              className="object-cover hover:scale-[1.02] transition-transform duration-700"
+              sizes="(max-width: 1024px) 100vw, 1024px"
+              className="object-cover"
             />
           </div>
         )}
 
-        {/* 3. Title (Centered Playfair Display serif) */}
-        <div className="text-center mb-8 w-full max-w-[1800px] mx-auto">
+        {/* Title and meta */}
+        <header className="text-center mb-10 w-full max-w-3xl mx-auto">
           <h1 className="font-['Playfair_Display',_serif] text-[clamp(2rem,5vw,3.25rem)] font-medium text-[#1E1E1E] leading-tight mb-4">
             {article.title}
           </h1>
-
-          {/* 4. Subtext metadata (date and reading time) */}
-          <p className="font-['Montserrat',_sans-serif] text-[0.85rem] text-[#1E1E1E]/45 font-medium m-0">
-            {dateFormatted} &nbsp;&middot;&nbsp; {readingTime} min read
+          <p className="font-['Montserrat',_sans-serif] text-sm text-[rgba(30,30,30,0.75)] font-medium m-0">
+            {author && <>By {author} &nbsp;&middot;&nbsp; </>}
+            {dateFormatted && <><time dateTime={article.publishedAt}>{dateFormatted}</time> &nbsp;&middot;&nbsp; </>}
+            {readingTime} min read
           </p>
-        </div>
+        </header>
 
-        {/* 5. Article Rich HTML Content (Inside responsive broader text container with explicit padding) */}
-        <div className="w-full max-w-7xl mx-auto px-6 md:px-16 lg:px-24">
-          <article 
-            className="journal-rich-content w-full"
+        {/* Article body: about 70 characters per line */}
+        <div className="w-full max-w-[70ch] mx-auto">
+          <article
+            className="journal-rich-content w-full [&_a]:text-[#6B4E37]"
             dangerouslySetInnerHTML={{ __html: article.contentHtml }}
           />
 
-          {/* 6. Share Buttons */}
           <ShareButtons title={article.title} />
+
+          {/* Shop the collection */}
+          <aside className="mt-8 rounded-2xl bg-[#F7F3EE] p-6 sm:p-8 text-center">
+            <p className="font-['Playfair_Display',_serif] text-2xl text-[#1E1E1E] m-0 mb-2">Pack for your next trip</p>
+            <p className="font-['Montserrat',_sans-serif] text-sm text-[rgba(30,30,30,0.8)] m-0 mb-5">
+              Travel-inspired apparel for the journeys ahead.
+            </p>
+            <Link
+              href="/shop"
+              className="inline-block rounded bg-[#6B4E37] px-7 py-3 font-['Montserrat',_sans-serif] text-xs font-semibold uppercase tracking-wider text-white no-underline hover:bg-[#5A412E]"
+            >
+              Shop the collection
+            </Link>
+          </aside>
         </div>
 
-        {/* 7. More Travel Tips Section */}
-        {otherArticles.length > 0 && (
-          <section className="w-full border-t border-black/5 pt-20 mt-12 max-w-[1700px]">
-            <h2 
-              style={{
-                fontFamily: "'Playfair Display', serif",
-                fontSize: "2rem",
-                fontWeight: 600,
-                color: "#1E1E1E",
-                marginBottom: "2.5rem",
-                textAlign: "left"
-              }}
+        {/* Related articles */}
+        {related.length > 0 && (
+          <section aria-labelledby="related-heading" className="w-full border-t border-black/5 pt-16 mt-16 max-w-[1400px]">
+            <h2
+              id="related-heading"
+              className="font-['Playfair_Display',_serif] text-[2rem] font-semibold text-[#1E1E1E] mb-10"
             >
-              More Travel Tips
+              More from the Journal
             </h2>
-            
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8 w-full justify-items-center">
-              {otherArticles.map((other) => (
-                <Link 
-                  key={other.id} 
-                  href={`/journal/${other.handle}`} 
-                  style={{ textDecoration: "none", display: "block", width: "100%" }}
-                >
-                  <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-                    <div style={{ aspectRatio: "16/10", position: "relative", width: "100%", overflow: "hidden", borderRadius: "16px" }}>
-                      <Image
-                        src={other.image?.url || "https://images.unsplash.com/photo-1594938298603-c8148c4b4266?w=600&q=80"}
-                        alt={other.title}
-                        fill
-                        sizes="(max-width: 680px) 140vw, 33vw"
-                        style={{ objectFit: "cover" }}
-                      />
-                    </div>
-                    <div>
-                      <h3
-                        style={{
-                          fontFamily: "'Montserrat', sans-serif",
-                          fontSize: "1rem",
-                          fontWeight: 600,
-                          color: "#1E1E1E",
-                          lineHeight: 1.4,
-                          margin: "0 0 0.5rem"
-                        }}
-                      >
-                        {other.title}
-                      </h3>
-                      <span
-                        style={{
-                          fontFamily: "'Montserrat', sans-serif",
-                          fontSize: "0.75rem",
-                          color: "rgba(30,30,30,0.4)"
-                        }}
-                      >
-                        {new Date(other.publishedAt).toLocaleDateString('en-US', {
-                          month: 'long',
-                          day: 'numeric',
-                          year: 'numeric'
-                        })}
-                      </span>
-                    </div>
-                  </div>
-                </Link>
+            <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 w-full list-none p-0 m-0">
+              {related.map((other) => (
+                <li key={other.id} className="flex">
+                  <JournalCard article={other} headingLevel="h3" />
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
         )}
       </main>

@@ -1,247 +1,156 @@
 // app/api/customers/profile/route.ts
-import { ShopifyAdminClient, ShopifyStorefrontClient } from '@/lib/shopify/client';
-import { ADMIN_QUERIES, ADMIN_MUTATIONS } from '@/lib/shopify/queries';
-import { getEnvironment } from '@/utils/env';
+//
+// The signed-in customer's own profile. Uses only the customer's Storefront token;
+// the admin token is never used here.
 import { cookies } from 'next/headers';
 import { NextResponse, NextRequest } from 'next/server';
+import { ShopifyStorefrontClient } from '@/lib/shopify/client';
+import { devSamplesEnabled } from '@/lib/devMocks';
+import { isValidEmail, normalizeIndianMobile } from '@/app/account/_lib/validation';
+import { verifyPassword } from '@/app/api/auth/_lib/session';
+
+const DEV_PROFILE_COOKIE = 'mock_profile';
+
+function storefront() {
+  return new ShopifyStorefrontClient(
+    process.env.SHOPIFY_APP_URL!,
+    process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN!
+  );
+}
+
+async function getCustomerToken() {
+  const cookieStore = await cookies();
+  return { cookieStore, token: cookieStore.get('customer_access_token')?.value };
+}
 
 export async function GET() {
-  const env = getEnvironment();
-  const cookieStore = await cookies();
-  const customerAccessToken = cookieStore.get('customer_access_token')?.value;
-  const accessToken = cookieStore.get('shopify_access_token')?.value;
-  const shop = cookieStore.get('shopify_shop')?.value;
-  const customerEmail = cookieStore.get('customer_email')?.value;
+  const { cookieStore, token } = await getCustomerToken();
+  if (!token) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 
-  const isConfigured = !!env.shopUrl && !!env.clientId;
-  const storefrontToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
-  const isStorefrontConfigured = !!env.shopUrl && !!storefrontToken && storefrontToken.trim() !== '';
-
-  // 1. Check customer session first
-  if (customerAccessToken) {
-    if (isStorefrontConfigured) {
-      try {
-        const client = new ShopifyStorefrontClient(env.shopUrl!, storefrontToken!);
-        const query = `
-          query GetCustomerProfile($customerAccessToken: String!) {
-            customer(customerAccessToken: $customerAccessToken) {
-              email
-              firstName
-              lastName
-              phone
-            }
-          }
-        `;
-        const data = await client.request(query, { customerAccessToken });
-        const customer = data?.customer;
-
-        if (customer) {
-          return NextResponse.json({
-            customer: {
-              email: customer.email,
-              firstName: customer.firstName,
-              lastName: customer.lastName,
-              phone: customer.phone || '',
-            }
-          });
-        }
-      } catch (err) {
-        console.error('Failed to validate customer token with Storefront API, falling back to mock:', err);
-      }
-    }
-
-    // Customer Session Mock Fallback
-    const savedProfile = cookieStore.get('mock_profile')?.value;
-    if (savedProfile) {
-      try {
-        return NextResponse.json({ customer: JSON.parse(savedProfile) });
-      } catch {}
-    }
-
-    return NextResponse.json({
-      customer: {
-        email: customerEmail || 'arjun.mehta@email.com',
-        firstName: 'Arjun',
-        lastName: 'Mehta',
-        phone: '+91 98765 43210'
-      }
-    });
-  }
-
-  // 2. Fallback to developer admin session
-  if (!accessToken && isConfigured) {
-    return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+  if (devSamplesEnabled()) {
+    try {
+      const saved = cookieStore.get(DEV_PROFILE_COOKIE)?.value;
+      if (saved) return NextResponse.json({ customer: JSON.parse(saved) });
+    } catch {}
+    const email = cookieStore.get('customer_email')?.value || 'dev@example.com';
+    return NextResponse.json({ customer: { email, firstName: email.split('@')[0], lastName: '', phone: '' } });
   }
 
   try {
-    if (accessToken && shop) {
-      const client = new ShopifyAdminClient(shop, accessToken);
-      // Fetch shop owner details as customer profile in development
-      const data = await client.request(ADMIN_QUERIES.GET_SHOP_INFO);
-      return NextResponse.json({
-        customer: {
-          email: data.shop.email,
-          firstName: 'Shop',
-          lastName: data.shop.name,
-          phone: '',
-        }
-      });
-    }
+    const data = await storefront().request(
+      `query GetCustomerProfile($customerAccessToken: String!) {
+        customer(customerAccessToken: $customerAccessToken) { email firstName lastName phone }
+      }`,
+      { customerAccessToken: token }
+    );
+    const customer = data?.customer;
+    if (!customer) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+    return NextResponse.json({
+      customer: {
+        email: customer.email,
+        firstName: customer.firstName,
+        lastName: customer.lastName,
+        phone: customer.phone || '',
+      },
+    });
   } catch (error) {
-    console.error('Failed to fetch live profile, falling back to mock:', error);
+    console.error('[profile] load failed:', error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: 'Could not load profile' }, { status: 502 });
   }
-
-  // Fallback to mock profile only if a customer token was provided or valid session exists
-  const savedProfile = cookieStore.get('mock_profile')?.value;
-  if (savedProfile && customerAccessToken) {
-    try {
-      return NextResponse.json({ customer: JSON.parse(savedProfile) });
-    } catch {}
-  }
-
-  if (!customerAccessToken && !accessToken) {
-    return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-  }
-
-  return NextResponse.json({
-    customer: {
-      email: customerEmail || 'arjun.mehta@email.com',
-      firstName: customerEmail ? customerEmail.split('@')[0] : 'Arjun',
-      lastName: 'Mehta',
-      phone: '+91 98765 43210'
-    }
-  });
 }
 
 export async function PUT(request: NextRequest) {
-  const env = getEnvironment();
-  const cookieStore = await cookies();
-  const customerAccessToken = cookieStore.get('customer_access_token')?.value;
-  const accessToken = cookieStore.get('shopify_access_token')?.value;
-  const shop = cookieStore.get('shopify_shop')?.value;
-  const storefrontToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
-  const isStorefrontConfigured = !!env.shopUrl && !!storefrontToken && storefrontToken.trim() !== '';
+  const { cookieStore, token } = await getCustomerToken();
+  if (!token) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+
+  const body = await request.json().catch(() => ({}));
+  const str = (v: unknown, max = 100) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+  const email = str(body.email, 254);
+  const rawPhone = str(body.phone, 20);
+  const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+
+  if (email !== undefined && !isValidEmail(email)) {
+    return NextResponse.json({ error: 'Please enter a valid email address.', field: 'email' }, { status: 400 });
+  }
+  // An empty phone clears it; anything else must be an Indian mobile number.
+  const phone = rawPhone ? normalizeIndianMobile(rawPhone) : rawPhone === '' ? null : undefined;
+  if (rawPhone && !phone) {
+    return NextResponse.json({ error: 'Please enter a 10-digit Indian mobile number.', field: 'phone' }, { status: 400 });
+  }
+
+  const update: Record<string, string | null | undefined> = {
+    firstName: str(body.firstName),
+    lastName: str(body.lastName),
+    email,
+    phone,
+  };
+  for (const key of Object.keys(update)) if (update[key] === undefined) delete update[key];
+
+  if (devSamplesEnabled()) {
+    let saved: Record<string, unknown> = {};
+    try {
+      saved = JSON.parse(cookieStore.get(DEV_PROFILE_COOKIE)?.value || '{}');
+    } catch {}
+    const merged = { ...saved, ...update, phone: update.phone === undefined ? saved.phone ?? '' : update.phone ?? '' };
+    cookieStore.set(DEV_PROFILE_COOKIE, JSON.stringify(merged), { path: '/', httpOnly: true, sameSite: 'lax' });
+    return NextResponse.json({ customerUpdate: { customer: merged, userErrors: [] } });
+  }
 
   try {
-    const body = await request.json();
-    const isConfigured = !!env.shopUrl && !!env.clientId;
+    const client = storefront();
 
-    // 1. Customer Access Token PUT
-    if (customerAccessToken) {
-      if (isStorefrontConfigured) {
-        try {
-          const client = new ShopifyStorefrontClient(env.shopUrl!, storefrontToken!);
-          const mutation = `
-            mutation CustomerUpdate($customerAccessToken: String!, $customer: CustomerUpdateInput!) {
-              customerUpdate(customerAccessToken: $customerAccessToken, customer: $customer) {
-                customer {
-                  email
-                  firstName
-                  lastName
-                  phone
-                }
-                customerUserErrors {
-                  field
-                  message
-                }
-              }
-            }
-          `;
-          const data = await client.request(mutation, {
-            customerAccessToken,
-            customer: {
-              firstName: body.firstName,
-              lastName: body.lastName,
-              email: body.email,
-              phone: body.phone
-            }
-          });
-          
-          if (data?.customerUpdate?.customer) {
-            cookieStore.set('mock_profile', JSON.stringify({
-              email: body.email,
-              firstName: body.firstName,
-              lastName: body.lastName,
-              phone: body.phone
-            }), { path: '/' });
-
-            return NextResponse.json({
-              customerUpdate: {
-                customer: data.customerUpdate.customer,
-                userErrors: data.customerUpdate.customerUserErrors || []
-              }
-            });
-          }
-        } catch (err) {
-          console.error('Shopify customer profile update mutation failed:', err);
+    // Changing the sign-in email needs the current password, so someone using an
+    // unattended signed-in device can't take over the account.
+    if (email) {
+      const me = await client.request(
+        `query CurrentEmail($customerAccessToken: String!) { customer(customerAccessToken: $customerAccessToken) { email } }`,
+        { customerAccessToken: token }
+      );
+      const currentEmail: string | undefined = me?.customer?.email;
+      if (!currentEmail) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+      if (currentEmail.toLowerCase() !== email.toLowerCase()) {
+        if (!currentPassword) {
+          return NextResponse.json({ error: 'Please enter your current password to change your email.', field: 'currentPassword', code: 'PASSWORD_REQUIRED' }, { status: 400 });
         }
+        if (!(await verifyPassword(client, currentEmail, currentPassword))) {
+          return NextResponse.json({ error: 'Your current password is incorrect.', field: 'currentPassword' }, { status: 400 });
+        }
+      } else {
+        delete update.email;
       }
+    }
 
-      // Mock update fallback
-      cookieStore.set('mock_profile', JSON.stringify({
-        email: body.email,
-        firstName: body.firstName,
-        lastName: body.lastName,
-        phone: body.phone
-      }), { path: '/' });
-
-      return NextResponse.json({
-        customerUpdate: {
-          customer: {
-            email: body.email,
-            firstName: body.firstName,
-            lastName: body.lastName,
-            phone: body.phone
-          },
-          userErrors: []
+    const data = await client.request(
+      `mutation CustomerUpdate($customerAccessToken: String!, $customer: CustomerUpdateInput!) {
+        customerUpdate(customerAccessToken: $customerAccessToken, customer: $customer) {
+          customer { email firstName lastName phone }
+          customerUserErrors { field message code }
         }
+      }`,
+      { customerAccessToken: token, customer: update }
+    );
+    const result = data?.customerUpdate;
+    const userErrors: Array<{ field?: string[] | null; message?: string; code?: string }> = result?.customerUserErrors || [];
+    if (!result?.customer || userErrors.length > 0) {
+      const taken = userErrors.find((e) => e.code === 'TAKEN');
+      const message = taken
+        ? (taken.field || []).includes('phone')
+          ? 'That mobile number is already linked to another account.'
+          : 'That email is already used by another account.'
+        : userErrors[0]?.message || 'Could not update profile';
+      return NextResponse.json({ error: message, userErrors }, { status: 400 });
+    }
+    if (update.email) {
+      cookieStore.set('customer_email', result.customer.email, {
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 60 * 60 * 24 * 30,
       });
     }
-
-    // 2. Admin Access Token PUT
-    if (!accessToken && isConfigured) {
-      return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-    }
-
-    if (accessToken && shop) {
-      try {
-        const client = new ShopifyAdminClient(shop, accessToken);
-        const data = await client.request(ADMIN_MUTATIONS.UPDATE_CUSTOMER, {
-          input: {
-            id: body.id,
-            firstName: body.firstName,
-            lastName: body.lastName,
-            email: body.email,
-            phone: body.phone,
-          }
-        });
-        return NextResponse.json(data);
-      } catch (err) {
-        console.error('Shopify profile update mutation failed:', err);
-      }
-    }
-
-    // Update fallback in cookies so it persists during user session
-    cookieStore.set('mock_profile', JSON.stringify({
-      email: body.email,
-      firstName: body.firstName,
-      lastName: body.lastName,
-      phone: body.phone
-    }), { path: '/' });
-
-    return NextResponse.json({
-      customerUpdate: {
-        customer: {
-          email: body.email,
-          firstName: body.firstName,
-          lastName: body.lastName,
-          phone: body.phone
-        },
-        userErrors: []
-      }
-    });
+    return NextResponse.json({ customerUpdate: { customer: result.customer, userErrors: [] } });
   } catch (error) {
-    console.error('Profile update error:', error);
-    return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 });
+    console.error('[profile] update failed:', error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: 'Failed to update profile' }, { status: 502 });
   }
 }

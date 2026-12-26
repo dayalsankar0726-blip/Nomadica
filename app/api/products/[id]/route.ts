@@ -1,8 +1,10 @@
 // app/api/products/[id]/route.ts
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_PRODUCTS, formatProductGraphQL } from '@/utils/mockData';
+import { sampleProductById } from '@/lib/content/demo-catalog';
 import { NextResponse } from 'next/server';
+import { catalogSamplesAllowed } from '@/lib/devMocks';
+import { productVisibility } from '@/lib/shopify/visibility';
 
 export async function GET(
   request: Request,
@@ -24,6 +26,13 @@ export async function GET(
             description
             handle
             productType
+            collections(first: 1) {
+              edges {
+                node {
+                  handle
+                }
+              }
+            }
             images(first: 10) {
               edges {
                 node {
@@ -37,7 +46,15 @@ export async function GET(
                 node {
                   id
                   title
+                  selectedOptions {
+                    name
+                    value
+                  }
                   price {
+                    amount
+                    currencyCode
+                  }
+                  compareAtPrice {
                     amount
                     currencyCode
                   }
@@ -49,19 +66,25 @@ export async function GET(
         }
       `;
       const data = await client.request(query, { id });
+      if (data?.product && !(await productVisibility()).shown(data.product)) {
+        return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+      }
       return NextResponse.json(data);
     }
   } catch (error) {
     console.error(`Failed to fetch live product ${id}, falling back to mock:`, error);
   }
 
-  // Fallback to mock product
-  const product = MOCK_PRODUCTS.find(p => p.id === id);
-  if (!product) {
+  // Sample data is for local development only; production shows an error instead of fake items.
+  if (!catalogSamplesAllowed()) {
+    return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
+  }
+
+  // Sample product (in local development: the demo dashboard's shop, published ones only)
+  const product = sampleProductById(id);
+  if (!product || !(await productVisibility()).shown(product)) {
     return NextResponse.json({ error: 'Product not found' }, { status: 404 });
   }
 
-  return NextResponse.json({
-    product: formatProductGraphQL(product)
-  });
+  return NextResponse.json({ product });
 }

@@ -2,8 +2,10 @@
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_COLLECTIONS } from '@/utils/mockData';
+import { sampleCollectionNodes } from '@/lib/content/demo-catalog';
+import { shopListOf } from '@/lib/content/shop-lists';
 import { NextResponse } from 'next/server';
+import { catalogSamplesAllowed } from '@/lib/devMocks';
 
 export async function GET() {
   try {
@@ -13,23 +15,22 @@ export async function GET() {
     if (env.shopUrl && storefrontToken) {
       const client = new ShopifyStorefrontClient(env.shopUrl, storefrontToken);
       const data = await client.request(STOREFRONT_QUERIES.GET_COLLECTIONS, { first: 50 });
-      return NextResponse.json(data);
+      // Shop All, New Arrivals and Best Sellers have their own pages, so they aren't cards here.
+      const all = (data?.collections?.edges ?? []) as { node: { handle: string } }[];
+      return NextResponse.json({ ...data, collections: { ...data?.collections, edges: all.filter((e) => !shopListOf(e.node.handle)) } });
     }
   } catch (error) {
     console.error('Failed to fetch live collections, falling back to mock:', error);
   }
 
-  // Fallback to mock collection list
-  const edges = MOCK_COLLECTIONS.map(collection => ({
-    node: {
-      id: collection.id,
-      title: collection.title,
-      handle: collection.handle,
-      description: collection.description,
-      image: {
-        url: collection.image
-      }
-    }
+  // Sample data is for local development only; production shows an error instead of fake items.
+  if (!catalogSamplesAllowed()) {
+    return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
+  }
+
+  // Sample collections (in local development: the demo dashboard's published ones)
+  const edges = sampleCollectionNodes().filter((c) => !shopListOf(c.handle)).map(({ id, title, handle, description, image }) => ({
+    node: { id, title, handle, description, image },
   }));
 
   return NextResponse.json({

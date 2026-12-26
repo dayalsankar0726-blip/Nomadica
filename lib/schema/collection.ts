@@ -1,9 +1,24 @@
 import { getCanonicalUrl } from '../seo/canonical';
 
+interface CollectionSchemaInput {
+  handle?: string;
+  title?: string;
+  description?: string | null;
+}
+
+interface CollectionSchemaProduct {
+  handle?: string;
+  title?: string;
+  name?: string;
+}
+
 /**
  * Builds the CollectionPage schema for structured JSON-LD data
  */
-export function getCollectionSchema(collection: any, products: any[] = []) {
+export function getCollectionSchema(
+  collection: CollectionSchemaInput | null | undefined,
+  products: CollectionSchemaProduct[] = []
+) {
   if (!collection) return null;
 
   const collectionUrl = getCanonicalUrl(`/collections/${collection.handle}`);

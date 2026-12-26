@@ -1,682 +1,364 @@
 // app/account/orders/page.tsx
 "use client";
-import { useState, useEffect, Suspense } from "react";
+import { policyFacts } from "@/components/support/policyFacts";
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, Search, HelpCircle, FileText, ChevronDown, SlidersHorizontal } from "lucide-react";
-import { useAuth, getStoredAuth } from "@/utils/hooks/useAuth";
-import { api } from "@/components/api/api";
+import { HelpCircle, Package, Search } from "lucide-react";
 import { PageLoader } from "@/components/ui/PageLoader";
-import { MOCK_PRODUCTS } from "@/utils/mockData";
-import { getShopifyImageUrl } from "@/lib/images/shopifyImage";
+import { CancelOrderDialog, type CancelDialogOrder } from "@/components/orders/CancelOrderDialog";
+import { formatINR } from "@/lib/pricing";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { AccountShell } from "../_components/AccountShell";
+import { BusyButton } from "../_components/BusyButton";
+import { OrderItemImage, StatusBadge } from "../_components/OrderBits";
+import { useRequireAuth } from "../_components/useRequireAuth";
+import { requestJson } from "../_lib/requestJson";
+import { buyAgainLines, formatDate, mapOrder, returnMailto, type OrderView } from "../_lib/orders";
+import { STAGE_FILTERS, STAGE_LABELS, canRequestReturn, type OrderStage } from "../_lib/orderStatus";
+import { addLinesToBag } from "../_lib/buyAgain";
 
-function OrdersContent() {
-  const router = useRouter();
-  const { isAuthenticated, user, loading: authLoading } = useAuth();
-  
-  const [orders, setOrders] = useState<any[]>([]);
-  const [loadingData, setLoadingData] = useState(false);
+type SortKey = "NEWEST" | "OLDEST" | "PRICE_HIGH" | "PRICE_LOW";
+const SORTS: Array<{ key: SortKey; label: string }> = [
+  { key: "NEWEST", label: "Newest first" },
+  { key: "OLDEST", label: "Oldest first" },
+  { key: "PRICE_HIGH", label: "Price: high to low" },
+  { key: "PRICE_LOW", label: "Price: low to high" },
+];
 
-  // Search & Filter State
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [sortBy, setSortBy] = useState("NEWEST");
-  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
-  const [showSortDropdown, setShowSortDropdown] = useState(false);
+function OrderCard({ order, onEdit, onCancel }: { order: OrderView; onEdit: (target: CancelDialogOrder) => void; onCancel: (target: CancelDialogOrder) => void }) {
+  const { site, policy } = useSiteSettings();
+  const [adding, setAdding] = useState(false);
+  const [bagMessage, setBagMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const { stage, partial } = order.status;
+  const lines = buyAgainLines(order.items);
+  const detailHref = `/account/orders/${order.number}`;
 
-  // Auth protection redirect
-  useEffect(() => {
-    const stored = getStoredAuth();
-    if (!authLoading && !isAuthenticated && !stored.isAuthenticated) {
-      router.replace("/account/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  // Fetch orders
-  useEffect(() => {
-    if (isAuthenticated) {
-      const fetchOrders = async () => {
-        setLoadingData(true);
-        try {
-          const ordersRes = await api.orders.list();
-          const rawOrders = ordersRes?.orders?.edges || [];
-          
-          const mappedOrders = rawOrders.map((edge: any) => {
-            const node = edge.node;
-            
-            // Format line items
-            const lineItems = node.lineItems?.edges?.map((itemEdge: any) => {
-              const itemNode = itemEdge.node;
-              const title = itemNode.title || "Product Item";
-              const quantity = itemNode.quantity || 1;
-              const price = parseFloat(itemNode.variant?.price?.amount || itemNode.variant?.price || "0");
-              
-              // Extract size and color from variant title (e.g. "Medium / Black" or "M / Black")
-              let size = "Default";
-              let color = "Default";
-              const variantTitle = itemNode.variant?.title || "";
-              
-              if (variantTitle && variantTitle !== "Default Title") {
-                const parts = variantTitle.split("/").map((p: string) => p.trim());
-                if (parts.length >= 1) size = parts[0];
-                if (parts.length >= 2) color = parts[1];
-              }
-
-              // Try to find image from mock products or fallback
-              let image = itemNode.variant?.image?.url || "";
-              if (!image) {
-                const foundProd = MOCK_PRODUCTS.find(p => p.name.toLowerCase() === title.toLowerCase());
-                image = foundProd?.image || "https://images.unsplash.com/photo-1594938298603-c8148c4b4266?w=300&q=80";
-              }
-
-              return {
-                id: itemNode.id,
-                title,
-                quantity,
-                price,
-                size,
-                color,
-                image
-              };
-            }) || [];
-
-            // Parse creation date
-            const dateStr = new Date(node.createdAt).toLocaleDateString("en-IN", {
-              day: "numeric",
-              month: "long",
-              year: "numeric"
-            });
-
-            // Normalize status (SHIPPED, DELIVERED, RETURNED, CANCELLED)
-            let status = (node.status || "").toUpperCase();
-            if (!status) {
-              if (node.fulfillmentStatus === "FULFILLED") {
-                status = "DELIVERED";
-              } else if (node.fulfillmentStatus === "PARTIALLY_FULFILLED" || node.fulfillmentStatus === "RESTOCKED") {
-                status = "SHIPPED";
-              } else {
-                // If transit/shipped mock status
-                status = "SHIPPED";
-              }
-            }
-            if (status === "DELIVERED" || status === "FULFILLED") status = "DELIVERED";
-            if (status === "IN TRANSIT" || status === "UNFULFILLED") status = "SHIPPED";
-            if (status === "CANCELLED" || status === "CANCELED") status = "CANCELLED";
-
-            return {
-              id: node.id,
-              orderNumber: node.orderNumber || `#${node.id.split("/").pop()}`,
-              date: dateStr,
-              rawDate: new Date(node.createdAt),
-              status: status,
-              total: parseFloat(node.totalPrice?.amount || node.totalPrice || "0"),
-              lineItems
-            };
-          });
-
-          setOrders(mappedOrders);
-        } catch (err) {
-          console.error("Failed to load user orders:", err);
-        } finally {
-          setLoadingData(false);
-        }
-      };
-
-      fetchOrders();
-    }
-  }, [isAuthenticated]);
-
-  // Handle Download Invoice Mock
-  const handleDownloadInvoice = (orderNumber: string) => {
-    alert(`Downloading Invoice for order ${orderNumber}...`);
-  };
-
-  // Filter & Sort Logic
-  const filteredOrders = orders.filter((order) => {
-    // Search filter
-    const matchesSearch = 
-      order.orderNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.lineItems.some((item: any) => item.title.toLowerCase().includes(searchQuery.toLowerCase()));
-
-    // Status filter
-    const matchesStatus = statusFilter === "ALL" || order.status === statusFilter;
-
-    return matchesSearch && matchesStatus;
-  }).sort((a, b) => {
-    if (sortBy === "NEWEST") {
-      return b.rawDate.getTime() - a.rawDate.getTime();
-    }
-    if (sortBy === "OLDEST") {
-      return a.rawDate.getTime() - b.rawDate.getTime();
-    }
-    if (sortBy === "PRICE_HIGH") {
-      return b.total - a.total;
-    }
-    if (sortBy === "PRICE_LOW") {
-      return a.total - b.total;
-    }
-    return 0;
-  });
-
-  if (authLoading || !isAuthenticated) {
-    return <PageLoader />;
-  }
-
-  // Helper for Status Badge Styling
-  const getStatusStyle = (status: string) => {
-    switch (status) {
-      case "DELIVERED":
-      case "DELIVERED ":
-        return { color: "#16A34A", backgroundColor: "#F0FDF4" };
-      case "SHIPPED":
-        return { color: "#2563EB", backgroundColor: "#EFF6FF" };
-      case "RETURNED":
-        return { color: "#7C3AED", backgroundColor: "#F5F3FF" };
-      case "CANCELLED":
-        return { color: "#DC2626", backgroundColor: "#FEF2F2" };
-      default:
-        return { color: "#4B5563", backgroundColor: "#F3F4F6" };
-    }
-  };
-
-  // Helper for Status Date Detail text
-  const getStatusDetailText = (status: string, date: string) => {
-    switch (status) {
-      case "DELIVERED":
-        return `Delivered on ${date}`;
-      case "SHIPPED":
-        return `Arriving soon (Estimated 5-7 business days)`;
-      case "RETURNED":
-        return `Returned on ${date}`;
-      case "CANCELLED":
-        return `Cancelled on ${date}`;
-      default:
-        return `Processed on ${date}`;
+  const buyAgain = async () => {
+    setAdding(true);
+    setBagMessage(null);
+    try {
+      await addLinesToBag(lines);
+      setBagMessage({ kind: "success", text: "Added to your bag." });
+    } catch (err) {
+      setBagMessage({ kind: "error", text: err instanceof Error ? err.message : "We couldn't add these items to your bag." });
+    } finally {
+      setAdding(false);
     }
   };
 
   return (
-    <div style={{ paddingTop: "80px", backgroundColor: "#FDFDFD", minHeight: "100vh" }}>
-      <div style={{ maxWidth: "1000px", margin: "0 auto", padding: "2.5rem 1.5rem" }}>
-        
-        {/* Title Header with Back Arrow */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2rem" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-            <Link 
-              href="/account/profile" 
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: "40px",
-                height: "40px",
-                borderRadius: "50%",
-                border: "1px solid rgba(0,0,0,0.08)",
-                color: "#1E1E1E",
-                backgroundColor: "#FFFFFF",
-                cursor: "pointer",
-                transition: "background-color 0.2s"
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.02)"}
-              onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "#FFFFFF"}
-            >
-              <ArrowLeft size={18} />
-            </Link>
-            <div>
-              <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.75rem", fontWeight: 600, color: "#1E1E1E", margin: 0 }}>
-                My Orders
-              </h1>
-              <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem", color: "rgba(30,30,30,0.5)", margin: "0.25rem 0 0" }}>
-                Track, view and manage your orders
-              </p>
-            </div>
-          </div>
-          
-          <Link 
-            href="/support" 
-            style={{ 
-              display: "flex", 
-              alignItems: "center", 
-              gap: "0.4rem", 
-              fontFamily: "'Montserrat', sans-serif", 
-              fontSize: "0.85rem", 
-              color: "rgba(30, 30, 30, 0.5)", 
-              textDecoration: "none"
-            }}
-          >
-            <HelpCircle size={16} />
-            Need Help?
-          </Link>
+    <article
+      aria-labelledby={`order-${order.number}`}
+      style={{ backgroundColor: "#FFFFFF", border: "1px solid rgba(0,0,0,0.08)", borderRadius: "8px", overflow: "hidden" }}
+    >
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem 1rem", flexWrap: "wrap", padding: "1.1rem 1.5rem", backgroundColor: "#FAF9F7", borderBottom: "1px solid rgba(0,0,0,0.06)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem 0.75rem", flexWrap: "wrap" }}>
+          <h2 id={`order-${order.number}`} style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.9rem", fontWeight: 700, color: "#1E1E1E", margin: 0 }}>
+            Order {order.orderNumber}
+          </h2>
+          <span className="acct-muted">Placed on {formatDate(order.createdAt)}</span>
+          {stage !== "CANCELLED" && (
+            <span className="acct-muted">
+              · {order.units} {order.units === 1 ? "item" : "items"}
+            </span>
+          )}
+          <StatusBadge status={order.status} />
         </div>
+        <span style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.15rem", fontWeight: 600, color: "#1E1E1E" }}>{formatINR(order.total)}</span>
+      </header>
 
-        {/* Search, Filter & Sort Controls */}
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginBottom: "2rem" }}>
-          
-          {/* Search Input */}
-          <div style={{ position: "relative", flex: 1, minWidth: "280px" }}>
-            <Search 
-              size={18} 
-              style={{ 
-                position: "absolute", 
-                left: "1rem", 
-                top: "50%", 
-                transform: "translateY(-50%)", 
-                color: "rgba(30,30,30,0.4)" 
-              }} 
-            />
+      <div style={{ padding: "1.25rem 1.5rem" }}>
+        <p className="acct-muted" style={{ color: "#1E1E1E", marginBottom: "1rem" }}>
+          {stage === "CANCELLED" && order.cancelledAt ? `Cancelled on ${formatDate(order.cancelledAt)}.` : order.status.detail}
+        </p>
+
+        <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "1.25rem" }}>
+          {order.items.map((item, idx) => {
+            const details = [item.size && `Size ${item.size}`, item.color && `Colour ${item.color}`, `Qty ${item.quantity}`].filter(Boolean).join(" · ");
+            return (
+              <li key={`${item.lineId}-${idx}`} style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
+                <OrderItemImage src={item.image} />
+                <div style={{ flex: "1 1 180px", minWidth: 0 }}>
+                  <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.05rem", fontWeight: 600, color: "#1E1E1E", margin: "0 0 0.3rem" }}>
+                    {item.productHandle ? (
+                      <Link href={`/products/${encodeURIComponent(item.productHandle)}`} style={{ color: "inherit", textDecoration: "none" }}>
+                        {item.title}
+                      </Link>
+                    ) : (
+                      item.title
+                    )}
+                  </h3>
+                  <p className="acct-muted">
+                    {item.quantity === 0 ? "You removed this item." : details}
+                    {item.cancelledQuantity > 0 && item.quantity > 0 && ` (${item.cancelledQuantity} removed)`}
+                  </p>
+                  {item.quantity > 0 && <p className="acct-muted">{formatINR(item.paidUnitPrice * item.quantity)}</p>}
+                </div>
+                {order.canCancel && item.quantity > 0 && (
+                  <button
+                    type="button"
+                    className="acct-btn-outline acct-btn-small"
+                    aria-label={`Edit ${item.title}`}
+                    onClick={() =>
+                      onEdit({
+                        id: order.id,
+                        orderNumber: order.orderNumber,
+                        total: order.total,
+                        isPrepaid: order.isPrepaid,
+                        item: {
+                          id: item.lineId,
+                          title: item.title,
+                          quantity: item.quantity,
+                          unitPrice: item.paidUnitPrice,
+                          isLastItem: order.units === item.quantity,
+                          image: item.image || undefined,
+                          details: [item.size && `Size ${item.size}`, item.color && `Colour ${item.color}`].filter(Boolean).join(" · "),
+                        },
+                      })
+                    }
+                  >
+                    Edit item
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <footer style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center", padding: "1rem 1.5rem", borderTop: "1px solid rgba(0,0,0,0.06)" }}>
+        <Link href={detailHref} className="acct-btn acct-btn-small">
+          {stage === "SHIPPED" ? "Track order" : "View details"}
+        </Link>
+        {lines.length > 0 && (
+          <BusyButton variant="outline" small busy={adding} busyLabel="Adding…" onClick={buyAgain}>
+            Buy again
+          </BusyButton>
+        )}
+        {canRequestReturn(stage, partial) && (
+          <a href={returnMailto(order.orderNumber, site)} className="acct-btn-outline acct-btn-small">
+            Request a return
+          </a>
+        )}
+        {order.canCancel && (
+          <button
+            type="button"
+            className="acct-btn-outline acct-btn-small"
+            style={{ color: "#B91C1C", borderColor: "rgba(185,28,28,0.5)", marginLeft: "auto" }}
+            onClick={() => onCancel({ id: order.id, orderNumber: order.orderNumber, total: order.total, isPrepaid: order.isPrepaid })}
+          >
+            Cancel order
+          </button>
+        )}
+        {bagMessage && (
+          <p role={bagMessage.kind === "error" ? "alert" : "status"} className={`acct-alert acct-alert-${bagMessage.kind}`} style={{ flexBasis: "100%" }}>
+            {bagMessage.text}
+          </p>
+        )}
+        {order.canCancel && (
+          <p className="acct-hint" style={{ flexBasis: "100%", margin: 0 }}>
+            You can edit items or cancel until we start packing.
+          </p>
+        )}
+        {canRequestReturn(stage, partial) && (
+          <p className="acct-hint" style={{ flexBasis: "100%", margin: 0 }}>
+            {policyFacts(policy).RETURNS_SHORT}
+          </p>
+        )}
+      </footer>
+    </article>
+  );
+}
+
+function OrdersContent() {
+  const { isAuthenticated, verified } = useRequireAuth();
+  const [orders, setOrders] = useState<OrderView[]>([]);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [loadError, setLoadError] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | OrderStage>("ALL");
+  const [sortBy, setSortBy] = useState<SortKey>("NEWEST");
+  const [cancelTarget, setCancelTarget] = useState<CancelDialogOrder | null>(null);
+  const [notice, setNotice] = useState("");
+  const noticeRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await requestJson<{ orders?: { edges?: Array<{ node: unknown }> } }>("/api/orders");
+      setOrders((data.orders?.edges || []).map((e) => mapOrder(e.node)));
+      setState("ready");
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "We couldn't load your orders.");
+      setState("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    // Loading data from the server once signed in.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [isAuthenticated, load]);
+
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
+
+  const handleCancelOrder = async (reason: string, note: string, quantity: number) => {
+    if (!cancelTarget) return;
+    const { item } = cancelTarget;
+    const result = item
+      ? await requestJson<{ message?: string }>(`/api/orders/${encodeURIComponent(cancelTarget.id)}/items/cancel`, { method: "POST", json: { itemId: item.id, quantity, reason, note } })
+      : await requestJson<{ message?: string }>(`/api/orders/${encodeURIComponent(cancelTarget.id)}/cancel`, { method: "POST", json: { reason, note } });
+    setCancelTarget(null);
+    setNotice(result.message || (item ? `${item.title} has been updated.` : `Order ${cancelTarget.orderNumber} has been cancelled.`));
+    // Show Shopify's own totals and statuses rather than estimating them here.
+    await load();
+  };
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return orders
+      .filter((o) => (statusFilter === "ALL" || o.status.stage === statusFilter))
+      .filter((o) => !q || o.orderNumber.toLowerCase().includes(q) || o.items.some((i) => i.title.toLowerCase().includes(q)))
+      .sort((a, b) => {
+        if (sortBy === "OLDEST") return a.createdAt.getTime() - b.createdAt.getTime();
+        if (sortBy === "PRICE_HIGH") return b.total - a.total;
+        if (sortBy === "PRICE_LOW") return a.total - b.total;
+        return b.createdAt.getTime() - a.createdAt.getTime();
+      });
+  }, [orders, searchQuery, statusFilter, sortBy]);
+
+  if (!isAuthenticated) return <PageLoader label={verified ? "Taking you to sign in" : "Loading your orders"} />;
+
+  const filtersActive = searchQuery.trim() !== "" || statusFilter !== "ALL";
+
+  return (
+    <AccountShell
+      title="My orders"
+      actions={
+        <Link href="/support" className="acct-link" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem", minHeight: 40 }}>
+          <HelpCircle size={16} aria-hidden="true" />
+          Need help?
+        </Link>
+      }
+    >
+      {notice && (
+        <div ref={noticeRef} tabIndex={-1} role="status" className="acct-alert acct-alert-success" style={{ display: "flex", justifyContent: "space-between", gap: "1rem", marginBottom: "1.5rem" }}>
+          <span>{notice}</span>
+          <button type="button" className="acct-icon-btn" onClick={() => setNotice("")} aria-label="Dismiss message" style={{ width: 32, height: 32, color: "#166534" }}>
+            ×
+          </button>
+        </div>
+      )}
+
+      {state === "ready" && orders.length > 0 && (
+        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginBottom: "1.75rem", alignItems: "flex-end" }}>
+          <div style={{ position: "relative", flex: "1 1 260px" }}>
+            <label htmlFor="orders-search" className="acct-label">
+              Search orders
+            </label>
+            <Search size={18} aria-hidden="true" style={{ position: "absolute", left: "0.9rem", bottom: "13px", color: "rgba(30,30,30,0.6)" }} />
             <input
-              type="text"
-              placeholder="Search by order ID or product..."
+              id="orders-search"
+              type="search"
+              className="acct-input acct-input-boxed"
+              style={{ paddingLeft: "2.6rem" }}
+              placeholder="Order number or product"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "0.75rem 1rem 0.75rem 2.75rem",
-                border: "1px solid rgba(0,0,0,0.1)",
-                borderRadius: "8px",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.875rem",
-                backgroundColor: "#FFFFFF"
-              }}
             />
           </div>
-
-          {/* Filter Dropdown */}
-          <div style={{ position: "relative" }}>
-            <button
-              onClick={() => {
-                setShowFilterDropdown(!showFilterDropdown);
-                setShowSortDropdown(false);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.75rem 1.25rem",
-                border: "1px solid rgba(0,0,0,0.1)",
-                borderRadius: "8px",
-                backgroundColor: "#FFFFFF",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.875rem",
-                fontWeight: 500,
-                color: "#1E1E1E",
-                cursor: "pointer"
-              }}
-            >
-              <SlidersHorizontal size={14} />
-              Filter: {statusFilter === "ALL" ? "All Status" : statusFilter}
-              <ChevronDown size={14} />
-            </button>
-
-            {showFilterDropdown && (
-              <div 
-                style={{
-                  position: "absolute",
-                  top: "100%",
-                  right: 0,
-                  zIndex: 100,
-                  marginTop: "0.5rem",
-                  backgroundColor: "#FFFFFF",
-                  border: "1px solid rgba(0,0,0,0.08)",
-                  borderRadius: "8px",
-                  boxShadow: "0 10px 30px rgba(0,0,0,0.08)",
-                  width: "180px",
-                  padding: "0.5rem"
-                }}
-              >
-                {["ALL", "SHIPPED", "DELIVERED", "RETURNED", "CANCELLED"].map((status) => (
-                  <button
-                    key={status}
-                    onClick={() => {
-                      setStatusFilter(status);
-                      setShowFilterDropdown(false);
-                    }}
-                    style={{
-                      display: "block",
-                      width: "100%",
-                      padding: "0.6rem 1rem",
-                      textAlign: "left",
-                      backgroundColor: statusFilter === status ? "rgba(196,181,160,0.1)" : "transparent",
-                      border: "none",
-                      fontFamily: "'Montserrat', sans-serif",
-                      fontSize: "0.8rem",
-                      color: statusFilter === status ? "#C4B5A0" : "#1E1E1E",
-                      fontWeight: statusFilter === status ? 600 : 400,
-                      cursor: "pointer",
-                      borderRadius: "4px"
-                    }}
-                  >
-                    {status === "ALL" ? "All Status" : status}
-                  </button>
-                ))}
-              </div>
-            )}
+          <div style={{ flex: "0 1 200px" }}>
+            <label htmlFor="orders-status" className="acct-label">
+              Status
+            </label>
+            <select id="orders-status" className="acct-input acct-input-boxed" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ALL" | OrderStage)}>
+              <option value="ALL">All orders</option>
+              {STAGE_FILTERS.map((s) => (
+                <option key={s} value={s}>
+                  {STAGE_LABELS[s]}
+                </option>
+              ))}
+            </select>
           </div>
-
-          {/* Sort Dropdown */}
-          <div style={{ position: "relative" }}>
-            <button
-              onClick={() => {
-                setShowSortDropdown(!showSortDropdown);
-                setShowFilterDropdown(false);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.75rem 1.25rem",
-                border: "1px solid rgba(0,0,0,0.1)",
-                borderRadius: "8px",
-                backgroundColor: "#FFFFFF",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.875rem",
-                fontWeight: 500,
-                color: "#1E1E1E",
-                cursor: "pointer"
-              }}
-            >
-              Sort: {sortBy === "NEWEST" ? "Newest First" : sortBy === "OLDEST" ? "Oldest First" : sortBy === "PRICE_HIGH" ? "Price: High to Low" : "Price: Low to High"}
-              <ChevronDown size={14} />
-            </button>
-
-            {showSortDropdown && (
-              <div 
-                style={{
-                  position: "absolute",
-                  top: "100%",
-                  right: 0,
-                  zIndex: 100,
-                  marginTop: "0.5rem",
-                  backgroundColor: "#FFFFFF",
-                  border: "1px solid rgba(0,0,0,0.08)",
-                  borderRadius: "8px",
-                  boxShadow: "0 10px 30px rgba(0,0,0,0.08)",
-                  width: "200px",
-                  padding: "0.5rem"
-                }}
-              >
-                {[
-                  { key: "NEWEST", label: "Newest First" },
-                  { key: "OLDEST", label: "Oldest First" },
-                  { key: "PRICE_HIGH", label: "Price: High to Low" },
-                  { key: "PRICE_LOW", label: "Price: Low to High" }
-                ].map((item) => (
-                  <button
-                    key={item.key}
-                    onClick={() => {
-                      setSortBy(item.key);
-                      setShowSortDropdown(false);
-                    }}
-                    style={{
-                      display: "block",
-                      width: "100%",
-                      padding: "0.6rem 1rem",
-                      textAlign: "left",
-                      backgroundColor: sortBy === item.key ? "rgba(196,181,160,0.1)" : "transparent",
-                      border: "none",
-                      fontFamily: "'Montserrat', sans-serif",
-                      fontSize: "0.8rem",
-                      color: sortBy === item.key ? "#C4B5A0" : "#1E1E1E",
-                      fontWeight: sortBy === item.key ? 600 : 400,
-                      cursor: "pointer",
-                      borderRadius: "4px"
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            )}
+          <div style={{ flex: "0 1 200px" }}>
+            <label htmlFor="orders-sort" className="acct-label">
+              Sort by
+            </label>
+            <select id="orders-sort" className="acct-input acct-input-boxed" value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)}>
+              {SORTS.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
           </div>
-
         </div>
+      )}
 
-        {/* Order Cards Container */}
-        {loadingData ? (
-          <div style={{ padding: "4rem 0" }}><PageLoader /></div>
-        ) : filteredOrders.length === 0 ? (
-          <div 
-            style={{ 
-              textAlign: "center", 
-              padding: "4rem 1.5rem", 
-              backgroundColor: "#FFFFFF", 
-              borderRadius: "8px", 
-              border: "1px solid rgba(0,0,0,0.06)" 
+      {state === "loading" ? (
+        <PageLoader label="Loading your orders" />
+      ) : state === "error" ? (
+        <div role="alert" className="acct-card" style={{ textAlign: "center" }}>
+          <p className="acct-muted" style={{ color: "#7F1D1D", marginBottom: "1rem" }}>
+            {loadError}
+          </p>
+          <button
+            type="button"
+            className="acct-btn"
+            onClick={() => {
+              setState("loading");
+              load();
             }}
           >
-            <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "1rem", color: "rgba(30,30,30,0.5)" }}>
-              No orders found matching your search.
-            </p>
-          </div>
-        ) : (
-          <div style={{ display: "grid", gap: "2rem" }}>
-            {filteredOrders.map((order) => (
-              <div 
-                key={order.id}
-                style={{
-                  backgroundColor: "#FFFFFF",
-                  border: "1px solid rgba(0,0,0,0.06)",
-                  borderRadius: "8px",
-                  overflow: "hidden",
-                  boxShadow: "0 4px 20px rgba(0,0,0,0.01)"
-                }}
-              >
-                
-                {/* Card Header */}
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "1.25rem 1.5rem",
-                    backgroundColor: "#FAF9F7",
-                    borderBottom: "1px solid rgba(0,0,0,0.05)",
-                    flexWrap: "wrap",
-                    gap: "1rem"
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-                    <span style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem", fontWeight: 700, color: "#1E1E1E" }}>
-                      {order.orderNumber}
-                    </span>
-                    <span style={{ color: "rgba(0,0,0,0.2)", fontSize: "0.85rem" }}>·</span>
-                    <span style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.8rem", color: "rgba(30,30,30,0.6)" }}>
-                      Order Placed on {order.date}
-                    </span>
-                    <span style={{ color: "rgba(0,0,0,0.2)", fontSize: "0.85rem" }}>·</span>
-                    <span style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.8rem", color: "rgba(30,30,30,0.6)" }}>
-                      {order.lineItems.length} item{order.lineItems.length > 1 ? "s" : ""}
-                    </span>
-                    
-                    {/* Status Badge */}
-                    <span
-                      style={{
-                        fontFamily: "'Montserrat', sans-serif",
-                        fontSize: "0.65rem",
-                        fontWeight: 700,
-                        letterSpacing: "0.06em",
-                        padding: "0.25rem 0.6rem",
-                        borderRadius: "4px",
-                        ...getStatusStyle(order.status)
-                      }}
-                    >
-                      {order.status}
-                    </span>
-                  </div>
-                  
-                  <span style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.15rem", fontWeight: 600, color: "#1E1E1E" }}>
-                    ₹{order.total.toLocaleString("en-IN")}
-                  </span>
-                </div>
+            Try again
+          </button>
+        </div>
+      ) : orders.length === 0 ? (
+        <div className="acct-card" style={{ textAlign: "center", padding: "3.5rem 1.5rem" }}>
+          <Package size={36} aria-hidden="true" style={{ color: "rgba(30,30,30,0.35)", marginBottom: "1rem" }} />
+          <h2 className="acct-card-title" style={{ marginBottom: "0.5rem" }}>
+            No orders yet
+          </h2>
+          <p className="acct-muted" style={{ marginBottom: "1.5rem" }}>
+            When you place an order, you&apos;ll be able to track it here.
+          </p>
+          <Link href="/shop" className="acct-btn">
+            Start shopping
+          </Link>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="acct-card" style={{ textAlign: "center" }} role="status">
+          <p className="acct-muted" style={{ marginBottom: "1rem" }}>
+            No orders match your search.
+          </p>
+          {filtersActive && (
+            <button
+              type="button"
+              className="acct-btn-outline"
+              onClick={() => {
+                setSearchQuery("");
+                setStatusFilter("ALL");
+              }}
+            >
+              Clear search and filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div style={{ display: "grid", gap: "1.5rem" }}>
+          <p className="acct-muted" aria-live="polite">
+            {filtered.length === orders.length ? `${orders.length} ${orders.length === 1 ? "order" : "orders"}` : `Showing ${filtered.length} of ${orders.length} orders`}
+          </p>
+          {filtered.map((order) => (
+            <OrderCard key={order.id} order={order} onEdit={setCancelTarget} onCancel={setCancelTarget} />
+          ))}
+        </div>
+      )}
 
-                {/* Card Items List */}
-                <div style={{ padding: "1.5rem" }}>
-                  {order.lineItems.map((item: any, idx: number) => (
-                    <div 
-                      key={item.id || idx}
-                      style={{
-                        display: "flex",
-                        gap: "1.5rem",
-                        paddingBottom: idx === order.lineItems.length - 1 ? 0 : "1.5rem",
-                        marginBottom: idx === order.lineItems.length - 1 ? 0 : "1.5rem",
-                        borderBottom: idx === order.lineItems.length - 1 ? "none" : "1px solid rgba(0,0,0,0.05)",
-                        alignItems: "center",
-                        flexWrap: "wrap"
-                      }}
-                    >
-                      {/* Product Image */}
-                      <div 
-                        style={{
-                          position: "relative",
-                          width: "80px",
-                          aspectRatio: "3/4",
-                          borderRadius: "4px",
-                          overflow: "hidden",
-                          flexShrink: 0,
-                          backgroundColor: "#F9F9F9",
-                          border: "1px solid rgba(0,0,0,0.03)"
-                        }}
-                      >
-                        <img 
-                          src={item.image} 
-                          alt={item.title} 
-                          style={{ width: "100%", height: "100%", objectFit: "cover" }} 
-                        />
-                      </div>
-
-                      {/* Product Text Details */}
-                      <div style={{ flex: 1, minWidth: "200px" }}>
-                        <h3 
-                          style={{ 
-                            fontFamily: "'Playfair Display', serif", 
-                            fontSize: "1.1rem", 
-                            fontWeight: 600, 
-                            color: "#1E1E1E",
-                            margin: "0 0 0.4rem" 
-                          }}
-                        >
-                          {item.title}
-                        </h3>
-                        <p 
-                          style={{ 
-                            fontFamily: "'Montserrat', sans-serif", 
-                            fontSize: "0.8rem", 
-                            color: "rgba(30,30,30,0.5)", 
-                            margin: "0 0 0.625rem" 
-                          }}
-                        >
-                          Size: {item.size} &nbsp;·&nbsp; Colour: {item.color} &nbsp;·&nbsp; Quantity: {item.quantity}
-                        </p>
-                        
-                        <p 
-                          style={{ 
-                            fontFamily: "'Montserrat', sans-serif", 
-                            fontSize: "0.8rem", 
-                            fontWeight: 500,
-                            color: order.status === "DELIVERED" ? "#16A34A" : order.status === "CANCELLED" ? "#DC2626" : "#2563EB",
-                            margin: 0
-                          }}
-                        >
-                          {getStatusDetailText(order.status, order.date)}
-                        </p>
-                      </div>
-
-                      {/* Action Buttons */}
-                      <div 
-                        style={{ 
-                          display: "flex", 
-                          flexDirection: "column", 
-                          alignItems: "flex-end", 
-                          gap: "0.75rem", 
-                          minWidth: "160px",
-                          justifyContent: "center"
-                        }}
-                      >
-                        {order.status === "SHIPPED" ? (
-                          <Link 
-                            href={`/order-tracking?order=${order.orderNumber}&email=${user?.email}`}
-                            style={{ textDecoration: "none", width: "100%" }}
-                          >
-                            <button
-                              style={{
-                                width: "100%",
-                                backgroundColor: "#C4B5A0",
-                                color: "#FFFFFF",
-                                border: "none",
-                                borderRadius: "4px",
-                                padding: "0.65rem 1.25rem",
-                                fontFamily: "'Montserrat', sans-serif",
-                                fontSize: "0.75rem",
-                                fontWeight: 600,
-                                letterSpacing: "0.05em",
-                                cursor: "pointer",
-                                transition: "background-color 0.2s"
-                              }}
-                              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "#6B4E37"}
-                              onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "#C4B5A0"}
-                            >
-                              Track Order
-                            </button>
-                          </Link>
-                        ) : (
-                          <Link href="/shop" style={{ textDecoration: "none", width: "100%" }}>
-                            <button
-                              style={{
-                                width: "100%",
-                                backgroundColor: "#C4B5A0",
-                                color: "#FFFFFF",
-                                border: "none",
-                                borderRadius: "4px",
-                                padding: "0.65rem 1.25rem",
-                                fontFamily: "'Montserrat', sans-serif",
-                                fontSize: "0.75rem",
-                                fontWeight: 600,
-                                letterSpacing: "0.05em",
-                                cursor: "pointer",
-                                transition: "background-color 0.2s"
-                              }}
-                              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "#6B4E37"}
-                              onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "#C4B5A0"}
-                            >
-                              Buy Again
-                            </button>
-                          </Link>
-                        )}
-                        
-                        <button
-                          onClick={() => handleDownloadInvoice(order.orderNumber)}
-                          style={{
-                            background: "none",
-                            border: "none",
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "0.25rem",
-                            fontFamily: "'Montserrat', sans-serif",
-                            fontSize: "0.75rem",
-                            color: "rgba(30,30,30,0.5)",
-                            cursor: "pointer",
-                            padding: 0,
-                            transition: "color 0.2s"
-                          }}
-                          onMouseEnter={(e) => e.currentTarget.style.color = "#1E1E1E"}
-                          onMouseLeave={(e) => e.currentTarget.style.color = "rgba(30,30,30,0.5)"}
-                        >
-                          <FileText size={12} />
-                          Download Invoice
-                        </button>
-                      </div>
-
-                    </div>
-                  ))}
-                </div>
-
-              </div>
-            ))}
-          </div>
-        )}
-
-      </div>
-    </div>
+      {cancelTarget && <CancelOrderDialog order={cancelTarget} onClose={() => setCancelTarget(null)} onConfirm={handleCancelOrder} />}
+    </AccountShell>
   );
 }
 

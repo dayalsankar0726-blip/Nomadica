@@ -26,7 +26,7 @@ try {
   }
 } catch (err) {}
 
-const url = `https://${shop.replace(/^https?:\/\//, '')}/api/2024-01/graphql.json`;
+const url = `https://${shop.replace(/^https?:\/\//, '')}/api/${process.env.SHOPIFY_API_VERSION || '2026-10'}/graphql.json`;
 
 const query = `
   query {

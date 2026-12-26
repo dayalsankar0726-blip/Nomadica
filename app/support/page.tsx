@@ -1,55 +1,41 @@
-'use client';
+// app/support/page.tsx
+import Link from "next/link";
+import PolicyLayout from "@/components/support/PolicyLayout";
+
+const topics = [
+  { title: "Track your order", description: "See where your parcel is.", href: "/order-tracking" },
+  {
+    title: "Cancel or change an order",
+    description: "Cancel, lower a quantity or remove an item before your order is packed.",
+    href: "/account/orders",
+  },
+  { title: "Returns & refunds", description: "Return windows, exchanges and refund timelines.", href: "/support/return-policy" },
+  { title: "Shipping", description: "Delivery times and shipping charges.", href: "/support/shipping-policy" },
+  { title: "FAQ", description: "Quick answers to common questions.", href: "/support/faq" },
+  { title: "Contact us", description: "Email our support team.", href: "/support/contact" },
+  { title: "Privacy policy", description: "How we handle your personal data.", href: "/support/privacy-policy" },
+  { title: "Terms and conditions", description: "The terms for using our website.", href: "/support/terms" },
+];
 
 export default function SupportPage() {
   return (
-    <div className="min-h-screen bg-white">
-      <div className="max-w-7xl mx-auto px-4 py-16">
-        <h1 className="text-4xl font-bold mb-8">Support & Help</h1>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          <div className="p-6 border rounded-lg">
-            <h2 className="text-xl font-bold mb-4">Contact Us</h2>
-            <p className="text-gray-600 mb-4">Get in touch with our support team</p>
-            <a href="/support/contact" className="text-black font-semibold hover:underline">
-              Contact Support →
-            </a>
-          </div>
-          <div className="p-6 border rounded-lg">
-            <h2 className="text-xl font-bold mb-4">FAQ</h2>
-            <p className="text-gray-600 mb-4">Find answers to common questions</p>
-            <a href="/support/faq" className="text-black font-semibold hover:underline">
-              View FAQ →
-            </a>
-          </div>
-          <div className="p-6 border rounded-lg">
-            <h2 className="text-xl font-bold mb-4">Shipping Policy</h2>
-            <p className="text-gray-600 mb-4">Learn about our shipping terms</p>
-            <a href="/support/shipping-policy" className="text-black font-semibold hover:underline">
-              Shipping Policy →
-            </a>
-          </div>
-          <div className="p-6 border rounded-lg">
-            <h2 className="text-xl font-bold mb-4">Return Policy</h2>
-            <p className="text-gray-600 mb-4">Understand our return process</p>
-            <a href="/support/return-policy" className="text-black font-semibold hover:underline">
-              Return Policy →
-            </a>
-          </div>
-          <div className="p-6 border rounded-lg">
-            <h2 className="text-xl font-bold mb-4">Privacy Policy</h2>
-            <p className="text-gray-600 mb-4">Our privacy and data protection</p>
-            <a href="/support/privacy-policy" className="text-black font-semibold hover:underline">
-              Privacy Policy →
-            </a>
-          </div>
-          <div className="p-6 border rounded-lg">
-            <h2 className="text-xl font-bold mb-4">Terms</h2>
-            <p className="text-gray-600 mb-4">Terms of service and use</p>
-            <a href="/support/terms" className="text-black font-semibold hover:underline">
-              Terms →
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
+    <PolicyLayout title="Help Centre" intro="Find answers, manage your orders or get in touch.">
+      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4 list-none p-0 m-0" style={{ marginBottom: "2rem" }}>
+        {topics.map((t) => (
+          <li key={t.href} className="flex">
+            <Link
+              href={t.href}
+              className="block w-full rounded-lg border border-black/10 bg-white p-5 no-underline transition-colors hover:border-[#6B4E37] hover:bg-[#FBF9F7]"
+            >
+              <h2 className="m-0 mb-1 font-['Playfair_Display',_serif] text-lg font-semibold text-[#1E1E1E]">{t.title}</h2>
+              <p className="m-0 text-sm text-[rgba(30,30,30,0.8)]">{t.description}</p>
+              <span className="mt-3 inline-block text-sm font-semibold text-[#6B4E37]" aria-hidden="true">
+                Open &rarr;
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </PolicyLayout>
   );
 }

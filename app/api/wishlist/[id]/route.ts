@@ -1,9 +1,20 @@
 // app/api/wishlist/[id]/route.ts
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_PRODUCTS } from '@/utils/mockData';
+import { sampleFlatProducts } from '@/lib/content/demo-catalog';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+
+/** The product fields the wishlist query reads (Storefront `nodes` lookup). */
+type WishlistProductNode = {
+  id: string;
+  title: string;
+  handle: string;
+  productType?: string;
+  category?: string;
+  images?: { edges?: Array<{ node?: { url?: string } }> };
+  variants?: { edges?: Array<{ node?: { price?: { amount?: string } } }> };
+};
 
 export async function DELETE(
   request: Request,
@@ -86,10 +97,10 @@ export async function DELETE(
             }
           }
         `;
-        const data = await client.request<{ nodes: any[] }>(query, { ids: productIds });
+        const data = await client.request<{ nodes: Array<WishlistProductNode | null> }>(query, { ids: productIds });
         const wishlistProducts = (data.nodes || [])
-          .filter((node: any) => node !== null && node !== undefined)
-          .map((node: any) => ({
+          .filter((node): node is WishlistProductNode => node !== null && node !== undefined)
+          .map((node: WishlistProductNode) => ({
             id: node.id,
             name: node.title,
             price: parseFloat(node.variants?.edges?.[0]?.node?.price?.amount || '0'),
@@ -106,7 +117,7 @@ export async function DELETE(
       }
     }
 
-    const wishlistProducts = MOCK_PRODUCTS.filter(p => productIds.includes(p.id));
+    const wishlistProducts = sampleFlatProducts().filter(p => productIds.includes(p.id));
 
     return NextResponse.json({
       wishlist: wishlistProducts,

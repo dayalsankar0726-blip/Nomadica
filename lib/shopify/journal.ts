@@ -1,6 +1,7 @@
 // lib/shopify/journal.ts
 import { ShopifyStorefrontClient } from './client';
 import { getEnvironment } from '@/utils/env';
+import { devSamplesEnabled } from '@/lib/devMocks';
 
 export interface ShopifyArticle {
   id: string;
@@ -19,6 +20,10 @@ export interface ShopifyArticle {
   tags: string[];
 }
 
+// Sample articles for LOCAL DEVELOPMENT ONLY (see devSamplesEnabled() in lib/devMocks.ts).
+// The authors and stories are fictional; they must never be shown on the live site.
+// They seed the demo dashboard's Journal (lib/content/demo-articles.ts); the local site then
+// shows that in-memory copy, so articles edited or hidden in /admin show here too.
 export const MOCK_ARTICLES: ShopifyArticle[] = [
   {
     id: "mock_art_1",
@@ -99,7 +104,7 @@ export const MOCK_ARTICLES: ShopifyArticle[] = [
     publishedAt: "2026-06-04T14:15:00Z",
     authorV2: { name: "Sarah Jenkins" },
     image: {
-      url: "https://images.unsplash.com/photo-1472214222541-d510753a8707?auto=format&fit=crop&w=1200&q=80",
+      url: "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=1200&q=80",
       altText: "Utah red rock canyons"
     },
     tags: ["Destinations", "USA", "Adventure"]
@@ -134,117 +139,193 @@ export const MOCK_ARTICLES: ShopifyArticle[] = [
 
 export function getStorefrontClient() {
   const env = getEnvironment();
-  const shopUrl = env.shopUrl || 'cstjac-4d.myshopify.com';
-  const storefrontToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN || '6cec455322cd9c4cfb7ead74eda57e4a';
+  const shopUrl = env.shopUrl;
+  const storefrontToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
+  // No hardcoded fallback credentials: callers catch this and show an empty/error state.
+  if (!shopUrl || !storefrontToken || !storefrontToken.trim()) throw new Error('Store is not configured');
   return new ShopifyStorefrontClient(shopUrl, storefrontToken);
 }
 
-export async function getBlogArticles(first = 10, after?: string, cacheOptions?: { cache?: RequestCache; next?: { revalidate?: number | false } }) {
+type CacheOptions = { cache?: RequestCache; next?: { revalidate?: number | false } };
+
+export interface BlogArticlesResult {
+  articles: ShopifyArticle[];
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+  /** True when Shopify could not be reached; callers show an error state instead of "no articles". */
+  error?: boolean;
+}
+
+const EMPTY_PAGE = { hasNextPage: false, endCursor: null };
+
+const ARTICLE_FIELDS = `
+  id
+  title
+  handle
+  excerpt
+  contentHtml
+  publishedAt
+  authorV2 {
+    name
+  }
+  image {
+    url
+    altText
+  }
+  tags
+`;
+
+/** Shopify search syntax for a tag filter; quotes are stripped so the value can't break the query. */
+function tagQuery(tags: string[]): string | undefined {
+  const clean = tags.map((t) => t.replace(/["'\\]/g, '').trim()).filter(Boolean);
+  if (clean.length === 0) return undefined;
+  return clean.map((t) => `tag:"${t}"`).join(' OR ');
+}
+
+function hasTag(article: ShopifyArticle, tag: string): boolean {
+  const wanted = tag.toLowerCase();
+  return (article.tags || []).some((t) => t.toLowerCase() === wanted);
+}
+
+/**
+ * Dev-only sample articles: the demo dashboard's published articles (loaded lazily, as that
+ * module reads MOCK_ARTICLES from this file). Empty in production.
+ */
+async function devArticles(): Promise<ShopifyArticle[]> {
+  if (!devSamplesEnabled()) return [];
+  const { demoJournalArticles } = await import('@/lib/content/demo-catalog');
+  return demoJournalArticles();
+}
+
+/** Dev-only sample result. Returns an empty result in production. */
+async function sampleArticles(first: number, tags: string[] = []): Promise<BlogArticlesResult> {
+  const all = await devArticles();
+  const list = tags.length ? all.filter((a) => tags.some((t) => hasTag(a, t))) : all;
+  return { articles: list.slice(0, first), pageInfo: EMPTY_PAGE };
+}
+
+/**
+ * Latest journal articles, newest first. Pass `options.tags` to filter on the server by
+ * Shopify article tags (an article matches if it has any of the tags).
+ */
+export async function getBlogArticles(
+  first = 10,
+  after?: string,
+  cacheOptions?: CacheOptions,
+  options: { tags?: string[] } = {}
+): Promise<BlogArticlesResult> {
+  const tags = options.tags ?? [];
+  // Local development without a store: the demo dashboard's Journal (one page).
+  if (devSamplesEnabled()) return after ? { articles: [], pageInfo: EMPTY_PAGE } : sampleArticles(first, tags);
   try {
     const client = getStorefrontClient();
     const query = `
-      query GetBlogArticles($first: Int!, $after: String) {
+      query GetBlogArticles($first: Int!, $after: String, $query: String) {
         blog(handle: "news") {
           id
           title
           handle
-          articles(first: $first, after: $after) {
+          articles(first: $first, after: $after, query: $query, sortKey: PUBLISHED_AT, reverse: true) {
             pageInfo {
               hasNextPage
               endCursor
             }
             edges {
               node {
-                id
-                title
-                handle
-                excerpt
-                contentHtml
-                publishedAt
-                authorV2 {
-                  name
-                }
-                image {
-                  url
-                  altText
-                }
-                tags
+                ${ARTICLE_FIELDS}
               }
             }
           }
         }
       }
     `;
-    const data = await client.request(query, { first, after }, 'storefront', cacheOptions);
-    const articles = data?.blog?.articles?.edges?.map((edge: any) => edge.node) || [];
-    const pageInfo = data?.blog?.articles?.pageInfo || { hasNextPage: false, endCursor: null };
+    const data = await client.request(query, { first, after, query: tagQuery(tags) }, 'storefront', cacheOptions);
+    const articles: ShopifyArticle[] = data?.blog?.articles?.edges?.map((edge: { node: ShopifyArticle }) => edge.node) || [];
+    const pageInfo = data?.blog?.articles?.pageInfo || EMPTY_PAGE;
 
-    // Fallback if empty array returned from Shopify
-    if (articles.length === 0) {
-      return {
-        articles: MOCK_ARTICLES.slice(0, first),
-        pageInfo: {
-          hasNextPage: false,
-          endCursor: null
-        }
-      };
+    if (articles.length === 0 && !after) {
+      // No articles published yet. Samples appear in local development only.
+      return sampleArticles(first, tags);
     }
 
     return { articles, pageInfo };
   } catch (err) {
-    console.error("Failed to fetch blog articles, falling back to mock:", err);
-    return {
-      articles: MOCK_ARTICLES.slice(0, first),
-      pageInfo: {
-        hasNextPage: false,
-        endCursor: null
-      }
-    };
+    console.error('Failed to fetch blog articles:', err);
+    if (devSamplesEnabled()) return sampleArticles(first, tags);
+    return { articles: [], pageInfo: EMPTY_PAGE, error: true };
   }
 }
 
-export async function getArticleByHandle(handle: string) {
-  try {
-    const mock = MOCK_ARTICLES.find(a => a.handle === handle);
+/**
+ * Tags used across recent articles, most used first. Used for the journal's topic filter,
+ * so the filter only offers topics that actually have articles.
+ */
+export async function getJournalTags(limit = 8): Promise<string[]> {
+  const { articles } = await getBlogArticles(100);
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const article of articles) {
+    for (const tag of article.tags || []) {
+      const key = tag.trim().toLowerCase();
+      if (!key) continue;
+      const entry = counts.get(key) ?? { label: tag.trim(), count: 0 };
+      entry.count += 1;
+      counts.set(key, entry);
+    }
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, limit)
+    .map((e) => e.label);
+}
 
+/**
+ * Articles related to `article`: ones sharing a tag first, then the latest posts to fill up.
+ */
+export async function getRelatedArticles(article: ShopifyArticle, count = 3): Promise<ShopifyArticle[]> {
+  const related: ShopifyArticle[] = [];
+  const seen = new Set<string>([article.id]);
+  const add = (list: ShopifyArticle[]) => {
+    for (const a of list) {
+      if (related.length >= count) break;
+      if (seen.has(a.id)) continue;
+      seen.add(a.id);
+      related.push(a);
+    }
+  };
+
+  if (article.tags?.length) {
+    const { articles } = await getBlogArticles(count + 1, undefined, undefined, { tags: article.tags });
+    add(articles);
+  }
+  if (related.length < count) {
+    const { articles } = await getBlogArticles(count + 1);
+    add(articles);
+  }
+  return related;
+}
+
+export async function getArticleByHandle(handle: string): Promise<ShopifyArticle | null> {
+  const sample = async () => (await devArticles()).find((a) => a.handle === handle) ?? null;
+  if (devSamplesEnabled()) return sample();
+  try {
     const client = getStorefrontClient();
     const query = `
       query GetArticleByHandle($handle: String!) {
         blog(handle: "news") {
           articleByHandle(handle: $handle) {
-            id
-            title
-            handle
-            contentHtml
-            excerpt
-            publishedAt
-            authorV2 {
-              name
-            }
-            image {
-              url
-              altText
-            }
-            tags
+            ${ARTICLE_FIELDS}
           }
         }
       }
     `;
     const data = await client.request(query, { handle }, 'storefront', { cache: 'no-store' });
     const article = data?.blog?.articleByHandle;
-
-    if (article) {
-      return article;
-    }
-
-    if (mock) return mock;
-    return null;
+    return article ?? sample();
   } catch (err) {
-    console.error(`Failed to fetch article with handle ${handle}, falling back to mock:`, err);
-    const mock = MOCK_ARTICLES.find(a => a.handle === handle);
-    return mock || null;
+    console.error(`Failed to fetch article with handle ${handle}:`, err);
+    return sample();
   }
 }
+
 
 export function getReadingTime(html: string): number {
   const text = (html || '').replace(/<[^>]*>/g, ' ');

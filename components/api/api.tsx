@@ -117,17 +117,9 @@ export const api = {
   },
 
   /**
-   * AUTH - OAuth flow
-   * Development environment only
+   * AUTH - customer session
    */
   auth: {
-    /**
-     * Redirect to Shopify OAuth login
-     */
-    login: async () => {
-      window.location.href = `${API_BASE_URL}/api/auth/login`;
-    },
-
     /**
      * Logout and clear session
      */
@@ -205,6 +197,35 @@ export const api = {
       if (response.status === 401) throw new Error('Not authenticated');
       if (!response.ok) throw new Error('Failed to fetch order');
       return response.json();
+    },
+
+    /**
+     * Cancel one of the customer's own orders (before it ships). Throws the server's message on failure.
+     */
+    cancel: async (orderId: string, reason: string, note?: string) => {
+      const response = await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason, note }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not cancel this order. Please try again.');
+      return data;
+    },
+
+    /**
+     * Cancel one item (or some of its quantity) from the customer's own order, before it ships.
+     * Throws the server's message on failure.
+     */
+    cancelItem: async (orderId: string, itemId: string, quantity: number, reason: string, note?: string) => {
+      const response = await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/items/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ itemId, quantity, reason, note }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not cancel this item. Please try again.');
+      return data;
     },
 
     /**
@@ -329,6 +350,26 @@ export const api = {
     },
 
     /**
+     * Apply a discount code (Shopify validates it). Returns { applied, pricing, error? }.
+     */
+    applyDiscount: async (cartId: string, code: string) => {
+      const response = await fetch(`${API_BASE_URL}/api/cart/${encodeURIComponent(cartId)}/discount`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      return response.json();
+    },
+
+    /**
+     * Remove all discount codes from the cart.
+     */
+    removeDiscount: async (cartId: string) => {
+      const response = await fetch(`${API_BASE_URL}/api/cart/${encodeURIComponent(cartId)}/discount`, { method: 'DELETE' });
+      return response.json();
+    },
+
+    /**
      * Update cart (add/remove items)
      */
     update: async (cartId: string, updates: unknown) => {
@@ -356,8 +397,9 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(checkoutData),
       });
-      if (!response.ok) throw new Error('Checkout failed');
-      return response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Checkout failed');
+      return data;
     },
   },
 

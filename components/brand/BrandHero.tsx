@@ -1,37 +1,40 @@
 import Link from "next/link";
 import Image from "next/image";
 
+// TODO(store owner): this is a stock Unsplash photo. Replace it with Nomadica's own
+// photography (product or campaign shots) when available.
+const HERO_IMAGE = "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1600&q=80";
+
 export default function BrandHero() {
   return (
     <section
+      className="px-4 sm:px-6"
       style={{
         position: "relative",
-        minHeight: "82vh",
+        minHeight: "70vh",
         display: "grid",
         placeItems: "center",
-        padding: "3rem 1.5rem",
+        paddingTop: "3rem",
+        paddingBottom: "3rem",
         overflow: "hidden",
       }}
     >
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          backgroundImage:
-            "linear-gradient(135deg, rgba(26, 26, 26, 0.18), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.82))",
-          pointerEvents: "none",
-        }}
-      />
       <Image
-        src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&q=80"
-        alt="Travel lifestyle"
+        src={HERO_IMAGE}
+        alt=""
         fill
         priority
         sizes="100vw"
+        style={{ objectFit: "cover", objectPosition: "center" }}
+      />
+      {/* Dark overlay so the white text stays readable over any part of the photo */}
+      <div
+        aria-hidden="true"
         style={{
-          objectFit: "cover",
-          objectPosition: "center",
-          filter: "brightness(0.9)",
+          position: "absolute",
+          inset: 0,
+          background: "linear-gradient(180deg, rgba(20, 16, 12, 0.55), rgba(20, 16, 12, 0.65))",
+          pointerEvents: "none",
         }}
       />
       <div
@@ -51,17 +54,17 @@ export default function BrandHero() {
             fontSize: "0.8rem",
             letterSpacing: "0.25em",
             textTransform: "uppercase",
-            color: "rgba(255, 255, 255,0.85)",
+            color: "#FFFFFF",
           }}
         >
-          Crafted for journeys that leave a mark
+          The Nomadica brand
         </span>
         <h1
           style={{
-            fontFamily: "'Playfair Display', sans-serif",
-            fontSize: "clamp(3rem, 5vw, 5.5rem)",
-            lineHeight: 0.95,
-            letterSpacing: "-0.05em",
+            fontFamily: "'Playfair Display', serif",
+            fontSize: "clamp(2.5rem, 5vw, 5.5rem)",
+            lineHeight: 1,
+            letterSpacing: "-0.03em",
             margin: 0,
           }}
         >
@@ -73,44 +76,26 @@ export default function BrandHero() {
             fontSize: "1rem",
             maxWidth: "680px",
             margin: "0 auto",
-            color: "rgba(255, 255, 255,0.85)",
+            color: "#FFFFFF",
             lineHeight: 1.8,
           }}
         >
-          Nomadica blends considered design, sustainable materials, and immersive storytelling for a travel wardrobe built to move with you.
+          Travel-inspired apparel with original designs drawn from destinations, wildlife and the journeys between them.
         </p>
         <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "1rem" }}>
-          <Link href="/brand/about" style={{ textDecoration: "none" }}>
-            <button
-              style={{
-                border: "1px solid rgba(255, 255, 255,0.7)",
-                background: "transparent",
-                color: "#FFFFFF",
-                padding: "0.95rem 2rem",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.9rem",
-                cursor: "pointer",
-                letterSpacing: "0.08em",
-              }}
-            >
-              About Us
-            </button>
+          <Link
+            href="/brand/about"
+            className="inline-block border border-white text-white no-underline hover:bg-white/10"
+            style={{ padding: "0.95rem 2rem", fontFamily: "'Montserrat', sans-serif", fontSize: "0.9rem", letterSpacing: "0.08em" }}
+          >
+            About Us
           </Link>
-          <Link href="/brand/story" style={{ textDecoration: "none" }}>
-            <button
-              style={{
-                background: "#FFFFFF",
-                color: "#1E1E1E",
-                border: "none",
-                padding: "0.95rem 2rem",
-                fontFamily: "'Montserrat', sans-serif",
-                fontSize: "0.9rem",
-                cursor: "pointer",
-                letterSpacing: "0.08em",
-              }}
-            >
-              Our Story
-            </button>
+          <Link
+            href="/shop"
+            className="inline-block bg-white text-[#1E1E1E] no-underline hover:bg-[#F3EDE6]"
+            style={{ padding: "0.95rem 2rem", fontFamily: "'Montserrat', sans-serif", fontSize: "0.9rem", letterSpacing: "0.08em" }}
+          >
+            Shop the collection
           </Link>
         </div>
       </div>

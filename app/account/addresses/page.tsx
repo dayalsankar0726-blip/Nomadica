@@ -1,13 +1,7 @@
-'use client';
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { PageLoader } from '@/components/ui/PageLoader';
+// app/account/addresses/page.tsx
+// Saved addresses are managed on the profile page; this opens it at the addresses section.
+import { redirect } from "next/navigation";
 
 export default function AddressesPage() {
-  const router = useRouter();
-  useEffect(() => {
-    router.replace('/account/profile?tab=addresses');
-  }, [router]);
-
-  return <PageLoader />;
+  redirect("/account/profile?tab=addresses");
 }

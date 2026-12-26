@@ -1,10 +1,35 @@
 // app/api/cart/[id]/route.ts
+import { getSiteInfo } from '@/lib/settings/server';
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 import { getEnvironment } from '@/utils/env';
-import { MOCK_PRODUCTS } from '@/utils/mockData';
+import { sampleFlatProducts } from '@/lib/content/demo-catalog';
 import { cookies } from 'next/headers';
 import { NextResponse, NextRequest } from 'next/server';
+import { catalogSamplesAllowed } from '@/lib/devMocks';
+import { bagLimits } from '@/lib/checkout/bagLimits';
+import { bagItems, cartPricing, loadServerCart, sampleBagItems, serverCartFromShopify, ServerCart } from '@/lib/checkout/serverCart';
+
+/** A line as stored in the sample-cart cookie (and as sent in PUT bodies). */
+interface MockCartItem {
+  id?: string;
+  merchandiseId?: string;
+  variantId?: string;
+  quantity: number;
+  title?: string;
+  price?: number;
+  productTitle?: string;
+  image?: string;
+}
+
+/** The server's price summary for the cart pages, or null for an empty cart. */
+function pricingOf(build: () => ServerCart) {
+  try {
+    return cartPricing(build());
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(
   request: Request,
@@ -23,8 +48,8 @@ export async function GET(
       const client = new ShopifyStorefrontClient(env.shopUrl, storefrontToken);
       const data = await client.request(STOREFRONT_QUERIES.GET_CART, { id });
       if (data?.cart) {
-        console.log(`[CART API] Successfully retrieved live cart from Shopify: ${id}`);
-        return NextResponse.json(data);
+        const { policy } = await getSiteInfo();
+        return NextResponse.json({ ...data, limits: bagLimits(bagItems(data.cart)).limits, pricing: pricingOf(() => serverCartFromShopify(data.cart, policy)) });
       } else {
         console.warn(`[CART API] Live Shopify cart ${id} returned null. Falling back to local...`);
       }
@@ -35,10 +60,15 @@ export async function GET(
     console.log(`[CART API] Mock cart detected, reading from local storage: ${id}`);
   }
 
+  // Sample data is for local development only; production shows an error instead of fake items.
+  if (!catalogSamplesAllowed()) {
+    return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
+  }
+
   // Fallback to local/mock cart
   const cookieStore = await cookies();
   const cartData = cookieStore.get(`shopify_cart_${id}`)?.value;
-  let items = [];
+  let items: MockCartItem[] = [];
   if (cartData) {
     try {
       items = JSON.parse(cartData);
@@ -52,7 +82,7 @@ export async function GET(
 
   // Populate product details for mock cart lines
   let subtotal = 0;
-  const edges = items.map((item: any, idx: number) => {
+  const edges = items.map((item: MockCartItem, idx: number) => {
     let price = item.price;
     let productTitle = item.productTitle || item.title || 'Product';
     let productImage = item.image || '';
@@ -62,7 +92,8 @@ export async function GET(
       const rawId = item.merchandiseId || item.variantId || '1';
       const prodId = rawId.includes('/') ? rawId.split('/').pop() : rawId;
       const cleanId = prodId ? prodId.replace(/[^0-9]/g, '') : '1';
-      const product = MOCK_PRODUCTS.find(p => p.id === cleanId) || MOCK_PRODUCTS[0];
+      const samples = sampleFlatProducts();
+      const product = samples.find(p => p.id === cleanId) || samples[0];
       price = price || product.price;
       productTitle = productTitle === 'Product' ? product.name : productTitle;
       productImage = productImage || product.image;
@@ -92,7 +123,15 @@ export async function GET(
   });
 
   console.log(`[CART API] Returning cart ${id} with subtotal: ${subtotal}`);
+  let pricing = null;
+  try {
+    pricing = cartPricing(await loadServerCart(id));
+  } catch {}
+
+  const { limits } = bagLimits(sampleBagItems(items.map((item, i) => ({ id: `line_${i}`, quantity: item.quantity, variantId: String(item.merchandiseId || item.variantId || '') }))));
   return NextResponse.json({
+    limits,
+    pricing,
     cart: {
       id,
       checkoutUrl: `/checkout?cartId=${id}`,
@@ -125,7 +164,6 @@ export async function PUT(
     const isUpdateOrRemove = lines.length > 0 && lines[0].id !== undefined;
 
     console.log(`[CART API] Cart PUT - ID: ${id} | Mock: ${isMockCart} | UpdateOrRemove: ${isUpdateOrRemove}`);
-    console.log(`[CART API] Payload lines:`, JSON.stringify(lines, null, 2));
 
     if (!isMockCart && env.shopUrl && storefrontToken) {
       try {
@@ -169,11 +207,10 @@ export async function PUT(
           }
         } else {
           // Add behavior
-          const validLines = lines.map((line: any) => ({
+          const validLines = lines.map((line: MockCartItem) => ({
             merchandiseId: line.merchandiseId,
             quantity: line.quantity
           }));
-          console.log(`[CART API] Sending to Shopify with cartLinesAdd:`, JSON.stringify(validLines, null, 2));
           const data = await client.request(STOREFRONT_QUERIES.UPDATE_CART, {
             cartId: id,
             lines: validLines,
@@ -193,7 +230,7 @@ export async function PUT(
     // Mock cart update
     const cookieStore = await cookies();
     const cartData = cookieStore.get(`shopify_cart_${id}`)?.value;
-    let items = [];
+    let items: MockCartItem[] = [];
     if (cartData) {
       try {
         items = JSON.parse(cartData);
@@ -221,8 +258,8 @@ export async function PUT(
       }
     } else {
       // Add behavior
-      lines.forEach((newLine: any) => {
-        const existingIdx = items.findIndex((item: any) =>
+      lines.forEach((newLine: MockCartItem) => {
+        const existingIdx = items.findIndex((item: MockCartItem) =>
           item.merchandiseId === newLine.merchandiseId
         );
 
@@ -254,7 +291,7 @@ export async function PUT(
       cart: {
         id,
         lines: {
-          edges: items.map((item: any, idx: number) => ({
+          edges: items.map((item: MockCartItem, idx: number) => ({
             node: {
               id: `line_${idx}`,
               quantity: item.quantity,

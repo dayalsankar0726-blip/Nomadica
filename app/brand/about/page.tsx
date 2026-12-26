@@ -1,262 +1,162 @@
 // app/brand/about/page.tsx
-"use client";
+//
+// The story is the Shopify page "about" (edited in the dashboard: Pages & policies), or the
+// built-in text in lib/content/default-pages.ts until one is saved and shown. The hero picture and
+// tagline are edited under Logo & banners.
 import Link from "next/link";
+import Image from "next/image";
 import { Sparkles, Leaf, Check } from "lucide-react";
+import { DesignedSections } from "@/components/support/DesignedSections";
+import { aboutContent, defaultPageTitle } from "@/lib/content/default-pages";
+import { getSiteInfo } from "@/lib/settings/server";
+import { pageBanner } from "@/lib/settings/page-banners";
+import { getPageContent } from "@/lib/shopify/site-pages";
 
-export default function AboutPage() {
-  const standForItems = [
-    {
-      icon: <Sparkles size={36} style={{ color: "#8B9A7D" }} />,
-      title: "Premium Quality",
-      desc: "We use carefully selected cotton blends that are soft, breathable, and long-lasting. Every piece is made to feel luxurious while being durable enough for everyday adventures."
-    },
-    {
-      icon: <Leaf size={36} style={{ color: "#8B9A7D" }} />,
-      title: "Original Designs",
-      desc: "Each design is created by our team of travel-loving artists. We transform real destinations and experiences into distinctive, story-driven artwork you won't find anywhere else."
-    }
-  ];
+// TODO(store owner): the built-in story is general. Add the real origin story (who founded
+// Nomadica, when and why) and fabric details (composition, GSM, printing method) when known,
+// in the dashboard. Do not add names, dates or specs that haven't been confirmed.
 
-  const whyChooseItems = [
-    {
-      title: "Unisex Sizing",
-      desc: "Designed for all body types with a comfortable, flattering fit for everyone."
-    },
-    {
-      title: "Durable Prints",
-      desc: "High-quality printing that stays vibrant wash after wash."
-    },
-    {
-      title: "All India Shipping",
-      desc: "We deliver across India — bringing the spirit of adventure right to your doorstep."
-    },
-    {
-      title: "Soft Fabrics",
-      desc: "Premium cotton blends that feel soft from day one and get even better over time."
-    },
-    {
-      title: "Easy 3-Day Returns",
-      desc: "Not satisfied? Enjoy hassle-free returns and exchanges within 3 days."
-    }
-  ];
+const STAND_FOR_ICONS = [
+  <Sparkles key="quality" size={36} aria-hidden="true" style={{ color: "#5E6B53" }} />,
+  <Leaf key="designs" size={36} aria-hidden="true" style={{ color: "#5E6B53" }} />,
+];
+
+export default async function AboutPage() {
+  const [{ site, policy, settings }, saved] = await Promise.all([getSiteInfo(), getPageContent("about")]);
+  const ctx = { site, policy };
+  const banner = pageBanner(settings.banners, "about");
+  const about = aboutContent(ctx);
+  const standForItems = about.standFor.map((item, i) => ({ ...item, icon: STAND_FOR_ICONS[i % STAND_FOR_ICONS.length] }));
+  const whyChooseItems = about.whyChoose;
 
   return (
-    <div style={{ backgroundColor: "#FBF9F7", minHeight: "120vh", fontFamily: "'Montserrat', sans-serif" }}>
-      
-      {/* 1. Top Banner Image - Fills page width and height constraint */}
-      <div 
-        style={{ 
-          position: "relative", 
-          width: "100%", 
-          height: "100vh", 
-          overflow: "hidden"
-        }}
-      >
-        <img 
-          src="/About-us.jpg" 
-          alt="About Nomadica Banner" 
-          style={{ 
-            width: "100%", 
-            height: "100%", 
-            objectFit: "cover",
-            display: "block",
-          }} 
-        />
-      </div>
-
-      {/* Main Section */}
-      <div style={{ maxWidth: "100%", margin: "0 auto", padding: "4rem 0rem" }}>
-        
-        {/* 2. Page Title Header */}
-        <div style={{ textAlign: "center", marginBottom: "5rem" }}>
-          <h1 
-            style={{ 
-              fontFamily: "'Playfair Display', serif", 
-              fontSize: "clamp(1.5rem, 3.25rem, 5.5rem)", 
-              fontWeight: 300, 
-              color: "#1E1E1E",
-              margin: "0 0 0.5rem" 
+    <div style={{ backgroundColor: "#FBF9F7", fontFamily: "'Montserrat', sans-serif" }}>
+      {/* Hero: image with the headline on it, so the first screen on phones has text */}
+      <section className="relative w-full overflow-hidden h-[55vh] min-h-[320px] max-h-[640px] flex items-center justify-center px-4">
+        {/* TODO(store owner): confirm /About-us.jpg is Nomadica's own photo (not stock). */}
+        <Image src={banner.image} alt="" fill priority sizes="100vw" style={{ objectFit: "cover" }} />
+        <div aria-hidden="true" className="absolute inset-0" style={{ background: "rgba(20,16,12,0.5)" }} />
+        <div className="relative z-10 text-center text-white">
+          <h1
+            style={{
+              fontFamily: "'Playfair Display', serif",
+              fontSize: "clamp(2.25rem, 6vw, 4rem)",
+              fontWeight: 400,
+              margin: "0 0 0.75rem",
             }}
           >
-            About Nomadica
+            {saved?.title || defaultPageTitle("about", ctx)}
           </h1>
-          <p 
-            style={{ 
-              fontSize: "1.25rem", 
-              color: "rgb(102, 102, 102)",
-              letterSpacing: "0.05em",
-              margin: 0
-            }}
-          >
-            Where wanderlust meets timeless design
-          </p>
+          {banner.text && <p style={{ fontSize: "clamp(1rem, 2vw, 1.25rem)", letterSpacing: "0.05em", margin: 0 }}>{banner.text}</p>}
         </div>
+      </section>
 
-        {/* 3. Our Story Section */}
-        <div style={{ maxWidth: "800px", margin: "0 auto 6rem", textAlign: "center" }}>
-          <h2 
-            style={{ 
-              fontFamily: "'Playfair Display', serif", 
-              marginTop: "160px",
-              fontSize: "2.625rem", 
-              fontWeight: 300, 
-              color: "#1E1E1E", 
-              marginBottom: "2rem" 
+      {saved ? (
+        // Saved in Shopify: the owner's text (sanitised in lib/shopify/site-pages.ts), laid out in
+        // the same design as the built-in sections below.
+        <DesignedSections html={saved.bodyHtml} />
+      ) : (
+        <>
+        {/* Our Story */}
+        <section className="px-4 sm:px-6" style={{ maxWidth: "800px", margin: "0 auto", paddingTop: "4rem", paddingBottom: "4rem" }}>
+          <h2
+            style={{
+              fontFamily: "'Playfair Display', serif",
+              fontSize: "clamp(2rem, 4vw, 2.625rem)",
+              fontWeight: 400,
+              color: "#1E1E1E",
+              margin: "0 0 2rem",
+              textAlign: "center",
             }}
           >
             Our Story
           </h2>
-          <div 
-            style={{ 
-              fontSize: "1.063rem", 
-              color: "rgb(102, 102, 102)", 
-              lineHeight: 1.9, 
-              display: "flex", 
-              flexDirection: "column", 
-              gap: "1.5rem",
-              textAlign: "left"
-            }}
-          >
-            <p>
-              Born from a passion for travel and timeless design, Nomadica celebrates the spirit of exploration through premium apparel crafted for modern wanderers.
-            </p>
-            <p>
-              Every piece we create reflects the beauty of destinations, wildlife, and adventures that inspire us to move, explore, and dream beyond borders.
-            </p>
-            <p>
-              We believe in quality over quantity, sustainability over fast fashion, and designs that tell meaningful stories. Our collections are thoughtfully crafted using premium fabrics and high-end printing techniques to ensure they last through countless journeys.
-            </p>
-            <p>
-              From the romantic streets of Paris to the wild African safaris...<br />
-              From the serene mountains of Patagonia to golden coastal sunsets...
-            </p>
-            <p>
-              We bring these moments to life — not just as memories, but as wearable art.
-            </p>
+          <div style={{ fontSize: "1.063rem", color: "rgba(30,30,30,0.8)", lineHeight: 1.9, display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+            {about.story.map((p) => (
+              <p key={p} style={{ margin: 0 }}>
+                {p}
+              </p>
+            ))}
           </div>
-        </div>
+        </section>
 
-        {/* 4. What We Stand For Section */}
-      <div style={{backgroundColor: "rgb(245, 245, 245)", padding: "80px 0"}}>
-        <div style={{ marginBottom: "1rem" }}>
+        {/* What We Stand For */}
+        <section className="px-4 sm:px-6" style={{ backgroundColor: "#F5F2EE", paddingTop: "4rem", paddingBottom: "4rem" }}>
           <div style={{ textAlign: "center", marginBottom: "3rem" }}>
-            <h2 
-              style={{ 
-                fontFamily: "'Playfair Display', serif", 
-                fontSize: "2rem", 
-                fontWeight: 600, 
-                color: "#1E1E1E", 
-                margin: "0 0 0.5rem" 
-              }}
-            >
+            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "2rem", fontWeight: 600, color: "#1E1E1E", margin: "0 0 0.5rem" }}>
               What We Stand For
             </h2>
-            <p style={{ fontSize: "0.95rem", color: "rgba(30,30,30,0.5)" }}>
-              Our values guide everything we create.
-            </p>
+            <p style={{ fontSize: "0.95rem", color: "rgba(30,30,30,0.75)", margin: 0 }}>{about.standForIntro}</p>
           </div>
-
-          <div 
-            style={{ 
-              display: "grid", 
-              gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", 
-              gap: "2.5rem",
-              maxWidth: "800px",
-              margin: "0 auto" 
-            }}
-          >
-            { standForItems.map((item, idx) => (
-              <div 
-                key={idx}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8" style={{ maxWidth: "800px", margin: "0 auto" }}>
+            {standForItems.map((item) => (
+              <div
+                key={item.title}
                 style={{
                   backgroundColor: "#FFFFFF",
                   border: "1px solid rgba(0,0,0,0.06)",
                   borderRadius: "12px",
-                  padding: "40px 32px",
+                  padding: "2.5rem 2rem",
                   textAlign: "center",
-                  boxShadow: "rgba(0, 0, 0, 0.08) 0px 4px 12px"
+                  boxShadow: "rgba(0, 0, 0, 0.08) 0px 4px 12px",
                 }}
               >
-                <div style={{ display: "inline-flex", marginBottom: "1.5rem" }}>
-                  {item.icon}
-                </div>
-                <h3 
-                  style={{ 
-                    fontFamily: "'Playfair Display', serif", 
-                    fontSize: "1.35rem", 
-                    fontWeight: 600, 
-                    color: "#1E1E1E", 
-                    marginBottom: "1rem" 
-                  }}
-                >
+                <div style={{ display: "inline-flex", marginBottom: "1.5rem" }}>{item.icon}</div>
+                <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.35rem", fontWeight: 600, color: "#1E1E1E", margin: "0 0 1rem" }}>
                   {item.title}
                 </h3>
-                <p style={{ fontSize: "0.938rem", color: "rgb(102, 102, 102)", lineHeight: 1.7, margin: 0 }}>
-                  {item.desc}
-                </p>
+                <p style={{ fontSize: "0.938rem", color: "rgba(30,30,30,0.8)", lineHeight: 1.7, margin: 0 }}>{item.desc}</p>
               </div>
             ))}
           </div>
-        </div>
-      </div>
+        </section>
 
-        {/* 5. Why Choose Nomadica Section */}
-        <div style={{ marginBottom: "6rem" }}>
-          <div style={{ textAlign: "center", marginBottom: "4rem" }}>
-            <h2 
-              style={{ 
-                fontFamily: "'Playfair Display', serif", 
-                fontSize: "2.625rem", 
-                fontWeight: 300, 
-                color: "#1E1E1E", 
-                marginTop: "80px"
-              }}
-            >
-              Why Choose Nomadica
-            </h2>
-          </div>
-
-          <div 
-            style={{ 
-              display: "grid", 
-              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", 
-              gap: "2rem 4rem",
-              maxWidth: "1000px",
-              margin: "0 auto" 
+        {/* Why Choose {site.name} */}
+        <section className="px-4 sm:px-6" style={{ paddingTop: "4rem", paddingBottom: "4rem" }}>
+          <h2
+            style={{
+              fontFamily: "'Playfair Display', serif",
+              fontSize: "clamp(2rem, 4vw, 2.625rem)",
+              fontWeight: 400,
+              color: "#1E1E1E",
+              textAlign: "center",
+              margin: "0 0 3rem",
             }}
           >
-            {whyChooseItems.map((item, idx) => (
-              <div key={idx} style={{ display: "flex", gap: "1rem", alignItems: "flex-start" }}>
-                <div 
-                  style={{ 
-                    width: "20px", 
-                    height: "20px", 
-                    borderRadius: "50%", 
-                    display: "flex", 
-                    alignItems: "center", 
-                    justifyContent: "center", 
-                    color: "#8E7F6A",
-                    flexShrink: 0,
-                    marginTop: "0.2rem"
-                  }}
-                >
-                  <Check size={22} strokeWidth={3} />
-                </div>
+            Why Choose {site.name}
+          </h2>
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-8 list-none p-0" style={{ maxWidth: "1000px", margin: "0 auto" }}>
+            {whyChooseItems.map((item) => (
+              <li key={item.title} style={{ display: "flex", gap: "1rem", alignItems: "flex-start" }}>
+                <Check size={22} strokeWidth={3} aria-hidden="true" style={{ color: "#6B4E37", flexShrink: 0, marginTop: "0.2rem" }} />
                 <div>
-                  <h4 style={{ fontSize: "1.125rem", fontWeight: 600, color: "#1E1E1E", margin: "0 0 0.4rem" }}>
-                    {item.title}
-                  </h4>
-                  <p style={{ fontSize: "0.938rem", color: "rgba(30,30,30,0.6)", lineHeight: 1.6, margin: 0 }}>
-                    {item.desc}
-                  </p>
+                  <h3 style={{ fontSize: "1.125rem", fontWeight: 600, color: "#1E1E1E", margin: "0 0 0.4rem" }}>{item.title}</h3>
+                  <p style={{ fontSize: "0.938rem", color: "rgba(30,30,30,0.8)", lineHeight: 1.6, margin: 0 }}>{item.desc}</p>
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
+        </section>
+        </>
+      )}
+
+      {/* Calls to action */}
+      <section className="px-4 sm:px-6 text-center" style={{ paddingBottom: "5rem" }}>
+        <div className="flex flex-wrap justify-center gap-4">
+          <Link
+            href="/shop"
+            className="inline-block rounded bg-[#6B4E37] px-8 py-4 text-sm font-semibold uppercase tracking-wider text-white no-underline hover:bg-[#5A412E]"
+          >
+            Shop the collection
+          </Link>
+          <Link
+            href="/journal"
+            className="inline-block rounded border border-[#1E1E1E] px-8 py-4 text-sm font-semibold uppercase tracking-wider text-[#1E1E1E] no-underline hover:bg-[#F3EDE6]"
+          >
+            Read the Journal
+          </Link>
         </div>
-
-      </div>
-
+      </section>
     </div>
   );
 }

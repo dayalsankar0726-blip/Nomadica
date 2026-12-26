@@ -1,15 +1,19 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getProductByHandle, getAllStorefrontProducts, getProductTypeMockups } from "@/lib/shopify/products";
+import { getProductByHandle, getAllStorefrontProducts, getProductTypeMockups, getProductRecommendations } from "@/lib/shopify/products";
 import { constructMetadata } from "@/lib/seo/metadata";
 import { getProductSchema } from "@/lib/schema/product";
 import { getBreadcrumbSchema } from "@/lib/schema/breadcrumb";
 import JsonLd from "@/components/seo/JsonLd";
 import ProductDetailClient from "@/app/shop/product-details/ProductDetailClient";
 import { parseProduct } from "@/utils/productGroup";
+import { getSizeCharts } from "@/lib/content/size-charts";
+import { shopListOf } from "@/lib/content/shop-lists";
 
 interface PageProps {
   params: Promise<{ handle: string }>;
+  /** ?colour=White opens the product in that colour. */
+  searchParams: Promise<{ colour?: string | string[] }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -21,6 +25,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: "Product Not Found - Nomadica",
       description: "The requested product could not be found.",
       path: `/products/${handle}`,
+      noIndex: true,
     });
   }
 
@@ -37,35 +42,29 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   });
 }
 
-const fallbackMockups: Record<string, { mockupImage: string; displayName?: string }> = {
-  "Tee": { mockupImage: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600&q=80", displayName: "Tee" },
-  "Shirt": { mockupImage: "https://images.unsplash.com/photo-1594938298603-c8148c4b4266?w=600&q=80", displayName: "Shirt" },
-  "Trousers": { mockupImage: "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=600&q=80", displayName: "Trousers" },
-  "Jacket": { mockupImage: "https://images.unsplash.com/photo-1551028719-00167b16eac5?w=600&q=80", displayName: "Jacket" },
-  "Sweater": { mockupImage: "https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=600&q=80", displayName: "Sweater" },
-  "Polo": { mockupImage: "https://images.unsplash.com/photo-1581655353564-df123a1eb820?w=600&q=80", displayName: "Polo" },
-  "Shorts": { mockupImage: "https://images.unsplash.com/photo-1591195853828-11db59a44f6b?w=600&q=80", displayName: "Shorts" }
-};
-
-export default async function ProductPage({ params }: PageProps) {
+export default async function ProductPage({ params, searchParams }: PageProps) {
   const { handle } = await params;
-  const [product, allEdges, mockups] = await Promise.all([
+  const { colour } = await searchParams;
+  const [product, allEdges, mockups, sizeCharts] = await Promise.all([
     getProductByHandle(handle),
     getAllStorefrontProducts(50),
-    getProductTypeMockups()
+    getProductTypeMockups(),
+    getSizeCharts(),
   ]);
 
   if (!product) {
     notFound();
   }
 
-  const mergedMockups = { ...fallbackMockups, ...mockups };
+  // Shopify's own related products (no stock photos: mockups come only from the store).
+  const related = await getProductRecommendations(product.id);
 
+  const collection = product.collections?.edges?.find((e: { node: { handle: string } }) => !shopListOf(e.node.handle))?.node;
   const productSchema = getProductSchema(product);
   const breadcrumbSchema = getBreadcrumbSchema([
     { name: "Home", path: "/" },
     { name: "Shop", path: "/shop" },
-    { name: product.category || "Tops", path: `/collections/${(product.category || "Tops").toLowerCase()}` },
+    ...(collection?.handle ? [{ name: collection.title, path: `/collections/${collection.handle}` }] : []),
     { name: product.title, path: `/products/${handle}` },
   ]);
 
@@ -77,7 +76,10 @@ export default async function ProductPage({ params }: PageProps) {
         key={handle}
         initialProduct={product}
         initialAllEdges={allEdges}
-        initialMockupLookup={mergedMockups}
+        initialMockupLookup={mockups}
+        initialRelated={related}
+        sizeCharts={sizeCharts}
+        initialColour={typeof colour === "string" ? colour : undefined}
       />
     </>
   );

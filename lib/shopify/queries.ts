@@ -4,113 +4,220 @@
  * GraphQL Queries and Mutations for Shopify APIs
  */
 
+// ---- Shared product fields ----
+
+const METAOBJECT_REFERENCE = `
+  id
+  value
+  reference {
+    ... on Metaobject {
+      id
+      handle
+      type
+      fields {
+        key
+        value
+        reference {
+          ... on MediaImage {
+            image {
+              url
+            }
+          }
+          ... on GenericFile {
+            url
+          }
+        }
+      }
+    }
+  }
+`;
+
+/**
+ * Fields every product card and listing needs. `badgeField` is the optional
+ * custom.badge metafield: a badge shows only when the store sets one.
+ */
+const PRODUCT_CARD_FIELDS = `
+  id
+  title
+  description
+  handle
+  createdAt
+  availableForSale
+  productType
+  productTypeConfig: metafield(namespace: "custom", key: "product_type_configuration") {
+    ${METAOBJECT_REFERENCE}
+  }
+  metafieldProductType: metafield(namespace: "custom", key: "product_type") {
+    ${METAOBJECT_REFERENCE}
+  }
+  badgeField: metafield(namespace: "custom", key: "badge") {
+    value
+  }
+  detailsField: metafield(namespace: "nomadica", key: "details") {
+    value
+  }
+  tags
+  options {
+    name
+    values
+  }
+  collections(first: 10) {
+    edges {
+      node {
+        title
+        handle
+      }
+    }
+  }
+  images(first: 5) {
+    edges {
+      node {
+        url
+        altText
+      }
+    }
+  }
+  variants(first: 100) {
+    edges {
+      node {
+        id
+        title
+        selectedOptions {
+          name
+          value
+        }
+        price {
+          amount
+          currencyCode
+        }
+        compareAtPrice {
+          amount
+          currencyCode
+        }
+        available: availableForSale
+        image {
+          url
+        }
+      }
+    }
+  }
+`;
+
+/**
+ * Product page fields: the card fields plus the description (as HTML) and the optional
+ * custom.materials / custom.care_instructions metafields. Metafields the store hasn't
+ * created simply come back null.
+ */
+const PRODUCT_DETAIL_FIELDS = `
+  id
+  title
+  description
+  descriptionHtml
+  handle
+  createdAt
+  productType
+  productTypeConfig: metafield(namespace: "custom", key: "product_type_configuration") {
+    ${METAOBJECT_REFERENCE}
+  }
+  metafieldProductType: metafield(namespace: "custom", key: "product_type") {
+    ${METAOBJECT_REFERENCE}
+  }
+  badgeField: metafield(namespace: "custom", key: "badge") {
+    value
+  }
+  detailsField: metafield(namespace: "nomadica", key: "details") {
+    value
+  }
+  materialsField: metafield(namespace: "custom", key: "materials") {
+    value
+  }
+  careField: metafield(namespace: "custom", key: "care_instructions") {
+    value
+  }
+  tags
+  options {
+    name
+    values
+  }
+  collections(first: 5) {
+    edges {
+      node {
+        title
+        handle
+      }
+    }
+  }
+  images(first: 20) {
+    edges {
+      node {
+        url
+        altText
+      }
+    }
+  }
+  media(first: 50) {
+    nodes {
+      ... on MediaImage {
+        id
+        image {
+          url
+        }
+      }
+    }
+  }
+  variants(first: 100) {
+    edges {
+      node {
+        id
+        title
+        selectedOptions {
+          name
+          value
+        }
+        price {
+          amount
+          currencyCode
+        }
+        compareAtPrice {
+          amount
+          currencyCode
+        }
+        available: availableForSale
+        image {
+          url
+        }
+      }
+    }
+  }
+`;
+
 // ============ STOREFRONT API QUERIES ============
 
 export const STOREFRONT_QUERIES = {
   // Products
+  //
+  // List queries accept an optional sort and cursor so listings can load more pages
+  // ("Load more") and sort on the server. Unset variables fall back to Shopify's defaults.
+  /** Hand-picked products (home page sections), in any order; null for ids that no longer exist. */
+  GET_PRODUCTS_BY_IDS: `
+    query GetProductsByIds($ids: [ID!]!) {
+      nodes(ids: $ids) {
+        ... on Product {
+          ${PRODUCT_CARD_FIELDS}
+        }
+      }
+    }
+  `,
   GET_PRODUCTS: `
-    query GetProducts($first: Int!, $after: String) {
-      products(first: $first, after: $after) {
+    query GetProducts($first: Int!, $after: String, $sortKey: ProductSortKeys, $reverse: Boolean, $query: String) {
+      products(first: $first, after: $after, sortKey: $sortKey, reverse: $reverse, query: $query) {
         pageInfo {
           hasNextPage
           endCursor
         }
         edges {
           node {
-            id
-            title
-            description
-            handle
-            createdAt
-            productType
-            productTypeConfig: metafield(namespace: "custom", key: "product_type_configuration") {
-              id
-              value
-              reference {
-                ... on Metaobject {
-                  id
-                  handle
-                  type
-                  fields {
-                    key
-                    value
-                    reference {
-                      ... on MediaImage {
-                        image {
-                          url
-                        }
-                      }
-                      ... on GenericFile {
-                        url
-                      }
-                    }
-                  }
-                }
-              }
-            }
-            metafieldProductType: metafield(namespace: "custom", key: "product_type") {
-              id
-              value
-              reference {
-                ... on Metaobject {
-                  id
-                  handle
-                  type
-                  fields {
-                    key
-                    value
-                    reference {
-                      ... on MediaImage {
-                        image {
-                          url
-                        }
-                      }
-                      ... on GenericFile {
-                        url
-                      }
-                    }
-                  }
-                }
-              }
-            }
-            tags
-            options {
-              name
-              values
-            }
-            collections(first: 10) {
-              edges {
-                node {
-                  title
-                  handle
-                }
-              }
-            }
-            images(first: 5) {
-              edges {
-                node {
-                  url
-                  altText
-                }
-              }
-            }
-            variants(first: 10) {
-              edges {
-                node {
-                  id
-                  title
-                  selectedOptions {
-                    name
-                    value
-                  }
-                  price {
-                    amount
-                    currencyCode
-                  }
-                  available: availableForSale
-                }
-              }
-            }
+            ${PRODUCT_CARD_FIELDS}
           }
         }
       }
@@ -119,87 +226,30 @@ export const STOREFRONT_QUERIES = {
 
   GET_PRODUCT_BY_HANDLE: `
     query GetProductByHandle($handle: String!) {
-      productByHandle(handle: $handle) {
-        id
-        title
-        description
-        handle
-        productType
-        productTypeConfig: metafield(namespace: "custom", key: "product_type_configuration") {
-          id
-          value
-          reference {
-            ... on Metaobject {
-              id
-              handle
-              type
-              fields {
-                key
-                value
-                reference {
-                  ... on MediaImage {
-                    image {
-                      url
-                    }
-                  }
-                  ... on GenericFile {
-                    url
-                  }
-                }
-              }
-            }
-          }
-        }
-        metafieldProductType: metafield(namespace: "custom", key: "product_type") {
-          id
-          value
-          reference {
-            ... on Metaobject {
-              id
-              handle
-              type
-              fields {
-                key
-                value
-                reference {
-                  ... on MediaImage {
-                    image {
-                      url
-                    }
-                  }
-                  ... on GenericFile {
-                    url
-                  }
-                }
-              }
-            }
-          }
-        }
-        images(first: 10) {
-          edges {
-            node {
-              url
-              altText
-            }
-          }
-        }
-        variants(first: 100) {
-          edges {
-            node {
-              id
-              title
-              price {
-                amount
-                currencyCode
-              }
-              available: availableForSale
-            }
-          }
-        }
+      # Aliased so callers keep reading data.productByHandle (productByHandle is deprecated).
+      productByHandle: product(handle: $handle) {
+        ${PRODUCT_DETAIL_FIELDS}
       }
     }
   `,
 
+  /** Only the handle, for redirecting old /shop/product-details?id= links. */
+  GET_PRODUCT_HANDLE_BY_ID: `
+    query GetProductHandleById($id: ID!) {
+      product(id: $id) {
+        handle
+      }
+    }
+  `,
+
+  /** Shopify's own "related products" for the product page. */
+  GET_PRODUCT_RECOMMENDATIONS: `
+    query GetProductRecommendations($productId: ID!) {
+      productRecommendations(productId: $productId, intent: RELATED) {
+        ${PRODUCT_CARD_FIELDS}
+      }
+    }
+  `,
   SEARCH_PRODUCTS: `
     query SearchProducts($query: String!, $first: Int!) {
       search(first: $first, query: $query, types: PRODUCT) {
@@ -209,6 +259,13 @@ export const STOREFRONT_QUERIES = {
               id
               title
               handle
+              collections(first: 1) {
+                edges {
+                  node {
+                    handle
+                  }
+                }
+              }
               productType
               productTypeConfig: metafield(namespace: "custom", key: "product_type_configuration") {
                 id
@@ -274,6 +331,10 @@ export const STOREFRONT_QUERIES = {
                       amount
                       currencyCode
                     }
+                    compareAtPrice {
+                      amount
+                      currencyCode
+                    }
                   }
                 }
               }
@@ -312,115 +373,30 @@ export const STOREFRONT_QUERIES = {
   `,
 
   GET_COLLECTION_BY_HANDLE: `
-    query GetCollectionByHandle($handle: String!, $first: Int!) {
-      collectionByHandle(handle: $handle) {
+    query GetCollectionByHandle($handle: String!, $first: Int!, $after: String, $sortKey: ProductCollectionSortKeys, $reverse: Boolean, $filters: [ProductFilter!]) {
+      # Aliased so callers keep reading data.collectionByHandle (collectionByHandle is deprecated).
+      collectionByHandle: collection(handle: $handle) {
         id
         title
+        handle
         description
-        products(first: $first) {
+        image {
+          url
+        }
+        products(first: $first, after: $after, sortKey: $sortKey, reverse: $reverse, filters: $filters) {
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
           edges {
             node {
-              id
-              title
-              description
-              handle
-              createdAt
-              productType
-              productTypeConfig: metafield(namespace: "custom", key: "product_type_configuration") {
-                id
-                value
-                reference {
-                  ... on Metaobject {
-                    id
-                    handle
-                    type
-                    fields {
-                      key
-                      value
-                      reference {
-                        ... on MediaImage {
-                          image {
-                            url
-                          }
-                        }
-                        ... on GenericFile {
-                          url
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-              metafieldProductType: metafield(namespace: "custom", key: "product_type") {
-                id
-                value
-                reference {
-                  ... on Metaobject {
-                    id
-                    handle
-                    type
-                    fields {
-                      key
-                      value
-                      reference {
-                        ... on MediaImage {
-                          image {
-                            url
-                          }
-                        }
-                        ... on GenericFile {
-                          url
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-              tags
-              options {
-                name
-                values
-              }
-              collections(first: 10) {
-                edges {
-                  node {
-                    title
-                    handle
-                  }
-                }
-              }
-              images(first: 5) {
-                edges {
-                  node {
-                    url
-                    altText
-                  }
-                }
-              }
-              variants(first: 10) {
-                edges {
-                  node {
-                    id
-                    title
-                    selectedOptions {
-                      name
-                      value
-                    }
-                    price {
-                      amount
-                      currencyCode
-                    }
-                    available: availableForSale
-                  }
-                }
-              }
+              ${PRODUCT_CARD_FIELDS}
             }
           }
         }
       }
     }
   `,
-
   // Cart
   CREATE_CART: `
     mutation CreateCart($input: CartInput!) {
@@ -437,6 +413,9 @@ export const STOREFRONT_QUERIES = {
                   ... on ProductVariant {
                     id
                     title
+                    image {
+                      url
+                    }
                     product {
                       id
                       title
@@ -449,6 +428,10 @@ export const STOREFRONT_QUERIES = {
                       }
                     }
                     price {
+                      amount
+                      currencyCode
+                    }
+                    compareAtPrice {
                       amount
                       currencyCode
                     }
@@ -471,6 +454,10 @@ export const STOREFRONT_QUERIES = {
       cart(id: $id) {
         id
         checkoutUrl
+        discountCodes {
+          code
+          applicable
+        }
         lines(first: 100) {
           edges {
             node {
@@ -480,9 +467,27 @@ export const STOREFRONT_QUERIES = {
                 ... on ProductVariant {
                   id
                   title
+                  availableForSale
+                  selectedOptions {
+                    name
+                    value
+                  }
+                  image {
+                    url
+                  }
                   product {
                     id
                     title
+                    detailsField: metafield(namespace: "nomadica", key: "details") {
+                      value
+                    }
+                    collections(first: 1) {
+                      edges {
+                        node {
+                          handle
+                        }
+                      }
+                    }
                     images(first: 1) {
                       edges {
                         node {
@@ -492,6 +497,10 @@ export const STOREFRONT_QUERIES = {
                     }
                   }
                   price {
+                    amount
+                    currencyCode
+                  }
+                  compareAtPrice {
                     amount
                     currencyCode
                   }
@@ -509,14 +518,24 @@ export const STOREFRONT_QUERIES = {
             amount
             currencyCode
           }
-          totalTaxAmount {
-            amount
-            currencyCode
+        }
+      }
+    }
+  `,
+
+  UPDATE_CART_DISCOUNT_CODES: `
+    mutation UpdateCartDiscountCodes($cartId: ID!, $discountCodes: [String!]!) {
+      cartDiscountCodesUpdate(cartId: $cartId, discountCodes: $discountCodes) {
+        cart {
+          id
+          discountCodes {
+            code
+            applicable
           }
-          totalDutyAmount {
-            amount
-            currencyCode
-          }
+        }
+        userErrors {
+          field
+          message
         }
       }
     }
@@ -536,6 +555,9 @@ export const STOREFRONT_QUERIES = {
                   ... on ProductVariant {
                     id
                     title
+                    image {
+                      url
+                    }
                     product {
                       id
                       title
@@ -548,6 +570,10 @@ export const STOREFRONT_QUERIES = {
                       }
                     }
                     price {
+                      amount
+                      currencyCode
+                    }
+                    compareAtPrice {
                       amount
                       currencyCode
                     }
@@ -579,6 +605,9 @@ export const STOREFRONT_QUERIES = {
                   ... on ProductVariant {
                     id
                     title
+                    image {
+                      url
+                    }
                     product {
                       id
                       title
@@ -591,6 +620,10 @@ export const STOREFRONT_QUERIES = {
                       }
                     }
                     price {
+                      amount
+                      currencyCode
+                    }
+                    compareAtPrice {
                       amount
                       currencyCode
                     }
@@ -622,6 +655,9 @@ export const STOREFRONT_QUERIES = {
                   ... on ProductVariant {
                     id
                     title
+                    image {
+                      url
+                    }
                     product {
                       id
                       title
@@ -634,6 +670,10 @@ export const STOREFRONT_QUERIES = {
                       }
                     }
                     price {
+                      amount
+                      currencyCode
+                    }
+                    compareAtPrice {
                       amount
                       currencyCode
                     }
@@ -677,181 +717,5 @@ export const STOREFRONT_QUERIES = {
   `,
 };
 
-// ============ ADMIN API QUERIES ============
-
-export const ADMIN_QUERIES = {
-  // Orders
-  GET_ORDERS: `
-    query GetOrders($first: Int!, $after: String) {
-      orders(first: $first, after: $after, reverse: true) {
-        pageInfo {
-          hasNextPage
-          endCursor
-        }
-        edges {
-          node {
-            id
-            name
-            createdAt
-            email
-            customer {
-              id
-              email
-              firstName
-              lastName
-            }
-            totalPriceSet {
-              shopMoney {
-                amount
-                currencyCode
-              }
-            }
-            totalTaxSet {
-              shopMoney {
-                amount
-                currencyCode
-              }
-            }
-            displayFinancialStatus
-            displayFulfillmentStatus
-            lineItems(first: 10) {
-              edges {
-                node {
-                  id
-                  title
-                  quantity
-                  variant {
-                    id
-                    title
-                    price
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  `,
-
-  GET_ORDER_BY_NUMBER: `
-    query GetOrderByNumber($query: String!) {
-      orders(first: 1, query: $query) {
-        edges {
-          node {
-            id
-            name
-            createdAt
-            email
-            totalPriceSet {
-              shopMoney {
-                amount
-                currencyCode
-              }
-            }
-            displayFulfillmentStatus
-            lineItems(first: 100) {
-              edges {
-                node {
-                  id
-                  title
-                  quantity
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  `,
-
-  // Customers
-  GET_CUSTOMER: `
-    query GetCustomer($id: ID!) {
-      customer(id: $id) {
-        id
-        email
-        firstName
-        lastName
-        phone
-        addresses(first: 10) {
-          edges {
-            node {
-              id
-              address1
-              address2
-              city
-              province
-              country
-              zip
-            }
-          }
-        }
-      }
-    }
-  `,
-
-  GET_CURRENT_USER: `
-    query GetCurrentUser {
-      appInstallation {
-        id
-      }
-    }
-  `,
-
-  // Shop Info
-  GET_SHOP_INFO: `
-    query GetShopInfo {
-      shop {
-        name
-        email
-        url
-        primaryDomain {
-          url
-        }
-      }
-    }
-  `,
-};
-
-// ============ ADMIN API MUTATIONS ============
-
-export const ADMIN_MUTATIONS = {
-  UPDATE_CUSTOMER: `
-    mutation UpdateCustomer($input: CustomerInput!) {
-      customerUpdate(input: $input) {
-        customer {
-          id
-          email
-          firstName
-          lastName
-          phone
-        }
-        userErrors {
-          field
-          message
-        }
-      }
-    }
-  `,
-
-  CREATE_CUSTOMER_ADDRESS: `
-    mutation CreateCustomerAddress($customerId: ID!, $address: MailingAddressInput!) {
-      customerAddressCreate(customerId: $customerId, address: $address) {
-        customerAddress {
-          id
-          address1
-          address2
-          city
-          province
-          country
-          zip
-        }
-        userErrors {
-          field
-          message
-        }
-      }
-    }
-  `,
-};
+// Admin API queries live next to the server code that uses them
+// (lib/checkout/orders.ts, app/api/orders/track/route.ts), using lib/shopify/admin.ts.

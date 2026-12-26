@@ -1,10 +1,13 @@
 "use client";
 
-import React, { useState } from 'react';
+import { useState, useTransition } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { Loader2, ArrowRight } from 'lucide-react';
-import { ShopifyArticle } from '@/lib/shopify/journal';
+import type { ShopifyArticle } from '@/lib/shopify/journal';
+import JournalCard from '@/components/journal/JournalCard';
+import { useSiteSettings } from '@/lib/settings/SiteSettingsProvider';
+import { bannerBackground, pageBanner } from '@/lib/settings/page-banners';
+import { loadMoreArticles } from './actions';
 
 interface JournalGridClientProps {
   initialArticles: ShopifyArticle[];
@@ -12,270 +15,167 @@ interface JournalGridClientProps {
     hasNextPage: boolean;
     endCursor: string | null;
   };
+  /** Shopify could not be reached on the server. */
+  loadError?: boolean;
+  /** Topic filters, taken from the tags actually used on articles. */
+  tags: string[];
+  activeTag?: string;
 }
 
-const formatDate = (dateStr: string) => {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
-};
-
-const getCategoryLabel = (tags: string[]) => {
-  if (!tags || tags.length === 0) return "Travel Tips";
-  const tagList = tags.map(t => t.toLowerCase());
-  if (tagList.includes("guides") || tagList.includes("guide")) return "Destination Guides";
-  if (tagList.includes("adventure") || tagList.includes("hiking") || tagList.includes("stories")) return "Adventure Stories";
-  if (tagList.includes("perspectives") || tagList.includes("tips") || tagList.includes("ideas")) return "Travel Tips";
-  if (tagList.includes("destinations") || tagList.includes("japan") || tagList.includes("italy") || tagList.includes("switzerland") || tagList.includes("usa")) return "Destination Guides";
-  return "Travel Tips";
-};
-
-export function JournalCard({ article, priority = false }: { article: ShopifyArticle; priority?: boolean }) {
-  return (
-    <Link href={`/journal/${article.handle}`} style={{ textDecoration: "none", display: "block", width: "100%" }}>
-      <div className="journal-card">
-        <div className="journal-card-image-wrap" style={{ aspectRatio: "15/10", position: "relative", width: "100%", overflow: "hidden" }}>
-          <Image
-            src={article.image?.url || "https://images.unsplash.com/photo-1594938298603-c8148c4b4266?w=600&q=80"}
-            alt={article.title}
-            fill
-            sizes="(max-width: 640px) 120vw, (max-width: 1024px) 60vw, 33vw"
-            style={{ objectFit: "cover" }}
-            priority={priority}
-          />
-          <div
-            style={{
-              position: "absolute",
-              top: "1.25rem",
-              left: "1.25rem",
-              backgroundColor: "rgba(196, 167, 125, 0.85)",
-              color: "#FFFFFF",
-              padding: "0.35rem 0.75rem",
-              borderRadius: "3px",
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: "0.7rem",
-              fontWeight: 500,
-              letterSpacing: "0.02em",
-              zIndex: 10,
-            }}
-          >
-            {getCategoryLabel(article.tags)}
-          </div>
-        </div>
-        <div className="journal-card-body">
-          <h3
-            style={{
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: "1.25rem",
-              fontWeight: 500,
-              color: "#111111",
-              marginBottom: "0.75rem",
-              lineHeight: 1.4,
-            }}
-          >
-            {article.title}
-          </h3>
-          <p
-            style={{
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: "0.875rem",
-              color: "rgba(30,30,30,0.6)",
-              lineHeight: 1.6,
-              marginBottom: "1.25rem",
-            }}
-            className="line-clamp-2"
-          >
-            {article.excerpt}
-          </p>
-          <div
-            style={{
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: "0.75rem",
-              fontWeight: 600,
-              color: "#c4a77d",
-              letterSpacing: "0.05em",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.25rem",
-              textTransform: "uppercase",
-            }}
-          >
-            READ MORE <ArrowRight size={12} style={{ color: "#c4a77d" }} />
-          </div>
-        </div>
-      </div>
-    </Link>
-  );
-}
+const chipBase =
+  "inline-flex items-center rounded px-4 py-2 font-['Montserrat',_sans-serif] text-xs font-semibold uppercase tracking-wider no-underline transition-colors";
+const chipIdle = "bg-white text-[#6B4E37] border border-[#6B4E37] hover:bg-[#F3EDE6]";
+const chipActive = "bg-[#6B4E37] text-white border border-[#6B4E37]";
 
 export default function JournalGridClient({
   initialArticles,
-  initialPageInfo
+  initialPageInfo,
+  loadError = false,
+  tags,
+  activeTag,
 }: JournalGridClientProps) {
+  const { banners } = useSiteSettings().settings;
+  const banner = pageBanner(banners, 'journal');
   const [articles, setArticles] = useState<ShopifyArticle[]>(initialArticles);
   const [pageInfo, setPageInfo] = useState(initialPageInfo);
-  const [isLoading, setIsLoading] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [moreError, setMoreError] = useState(false);
+  const [isLoading, startTransition] = useTransition();
 
-  const loadMore = async () => {
+  const loadMore = () => {
     if (isLoading || !pageInfo.hasNextPage || !pageInfo.endCursor) return;
-    setIsLoading(true);
-
-    try {
-      const response = await fetch(`/api/journal?after=${encodeURIComponent(pageInfo.endCursor)}&limit=6`);
-      if (!response.ok) throw new Error('Failed to fetch more articles');
-      const data = await response.json();
-      
-      setArticles(prev => [...prev, ...data.articles]);
-      setPageInfo(data.pageInfo);
-    } catch (error) {
-      console.error('Error loading more articles:', error);
-    } finally {
-      setIsLoading(false);
-    }
+    const cursor = pageInfo.endCursor;
+    setMoreError(false);
+    startTransition(async () => {
+      try {
+        const data = await loadMoreArticles(cursor, activeTag);
+        if (data.error) throw new Error('Failed to load more articles');
+        setArticles((prev) => {
+          const seen = new Set(prev.map((a) => a.id));
+          return [...prev, ...data.articles.filter((a) => !seen.has(a.id))];
+        });
+        setPageInfo(data.pageInfo);
+      } catch (error) {
+        console.error('Error loading more articles:', error);
+        setMoreError(true);
+      }
+    });
   };
 
-  // Filter logic
-  const filteredArticles = selectedCategory === "ALL"
-    ? articles
-    : articles.filter(art => getCategoryLabel(art.tags).toUpperCase() === selectedCategory.toUpperCase());
-
-  const categories = [
-    { label: "ALL", filterValue: "ALL" },
-    { label: "DESTINATION GUIDES", filterValue: "DESTINATION GUIDES" },
-    { label: "TRAVEL TIPS", filterValue: "TRAVEL TIPS" },
-    { label: "ADVENTURE STORIES", filterValue: "ADVENTURE STORIES" }
-  ];
+  // Always show the selected topic, even if it isn't one of the most-used tags.
+  const filterTags =
+    activeTag && !tags.some((t) => t.toLowerCase() === activeTag.toLowerCase()) ? [...tags, activeTag] : tags;
+  const isActive = (t: string) => !!activeTag && t.toLowerCase() === activeTag.toLowerCase();
 
   return (
     <div className="w-full flex flex-col items-center justify-center">
-      <section 
-        style={{ 
-          backgroundImage: "url('/journal-banner.jpg')",
+      <section
+        style={{
+          backgroundImage: bannerBackground(banners, 'journal'),
           backgroundSize: "cover",
           backgroundPosition: "center",
           backgroundRepeat: "no-repeat",
-          width: "100%",
-          minHeight: "120px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-          alignItems: "center",
-          textAlign: "center",
-          padding: "6rem 1.5rem",
-          borderBottom: "1px solid rgba(30,30,30,0.05)"
         }}
+        className="w-full flex flex-col items-center justify-center text-center px-4 py-16 sm:px-6 sm:py-24 border-b border-black/5"
       >
-        <div style={{ maxWidth: "800px", margin: "0 auto" }}>
-          <h1 
-            style={{ 
-              fontFamily: "'Playfair Display', serif", 
-              fontSize: "clamp(2.5rem, 5vw, 3.5rem)", 
-              fontWeight: 500, 
-              color: "#1E1E1E", 
-              letterSpacing: "-0.01em",
-              lineHeight: 1.2
-            }}
+        <div className="max-w-3xl mx-auto">
+          <h1
+            className="font-['Playfair_Display',_serif] font-medium text-[#1E1E1E] leading-tight"
+            style={{ fontSize: "clamp(2.25rem, 5vw, 3.5rem)", letterSpacing: "-0.01em" }}
           >
-            Travel Articles & Inspiration
+            {banner.title}
           </h1>
-          <p 
-            style={{ 
-              fontFamily: "'Montserrat', sans-serif", 
-              fontSize: "1rem", 
-              color: "rgba(30, 30, 30, 0.7)", 
-              marginTop: "1rem" 
-            }}
-          >
-            Tales from the road to fuel your next adventure.
-          </p>
+          {banner.text && <p className="font-['Montserrat',_sans-serif] text-base text-[rgba(30,30,30,0.8)] mt-4">{banner.text}</p>}
 
-          {/* Category Filter Buttons */}
-          <div 
-            style={{ 
-              display: "flex", 
-              gap: "0.75rem", 
-              flexWrap: "wrap", 
-              justifyContent: "center", 
-              marginTop: "2.5rem" 
-            }}
-          >
-            {categories.map((cat) => {
-              const isActive = selectedCategory === cat.filterValue;
-              return (
-                <button
-                  key={cat.filterValue}
-                  onClick={() => setSelectedCategory(cat.filterValue)}
-                  style={{
-                    backgroundColor: isActive ? "#8c7355" : "#c4a77d",
-                    color: "#FFFFFF",
-                    border: "none",
-                    borderRadius: "4px",
-                    padding: "0.6rem 1.25rem",
-                    fontFamily: "'Montserrat', sans-serif",
-                    fontSize: "0.7rem",
-                    fontWeight: 600,
-                    letterSpacing: "0.08em",
-                    cursor: "pointer",
-                    transition: "background-color 0.3s ease, transform 0.2s ease",
-                  }}
-                  onMouseEnter={(e) => { 
-                    if (!isActive) e.currentTarget.style.backgroundColor = "#b0936b"; 
-                  }}
-                  onMouseLeave={(e) => { 
-                    if (!isActive) e.currentTarget.style.backgroundColor = "#c4a77d"; 
-                  }}
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
-          </div>
+          {filterTags.length > 0 && (
+            <nav aria-label="Journal topics" className="mt-10">
+              <ul className="flex flex-wrap justify-center gap-3 list-none p-0 m-0">
+                <li>
+                  <Link
+                    href="/journal"
+                    scroll={false}
+                    aria-current={!activeTag ? "page" : undefined}
+                    className={`${chipBase} ${!activeTag ? chipActive : chipIdle}`}
+                  >
+                    All
+                  </Link>
+                </li>
+                {filterTags.map((t) => (
+                  <li key={t}>
+                    <Link
+                      href={`/journal?tag=${encodeURIComponent(t)}`}
+                      scroll={false}
+                      aria-current={isActive(t) ? "page" : undefined}
+                      className={`${chipBase} ${isActive(t) ? chipActive : chipIdle}`}
+                    >
+                      {t}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
         </div>
       </section>
 
-      {/* Main Content Area */}
-      <main className="w-full max-w-[1800px] mx-auto px-8 pt-20 pb-32 sm:px-12 flex flex-col items-center justify-center" style={{ marginTop: "-2rem" }}>
-        {/* Grid containing cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 w-full justify-items-center justify-center">
-          {filteredArticles.map((article, idx) => (
-            <JournalCard 
-              key={article.id} 
-              article={article}
-              priority={idx < 3}
-            />
-          ))}
-        </div>
-
-        {/* Empty state if no articles match category */}
-        {filteredArticles.length === 0 && (
-          <div style={{ textAlign: "center", padding: "4rem 0", color: "rgba(30, 30, 30, 0.5)", fontFamily: "'Montserrat', sans-serif" }}>
-            No articles found in this category.
+      <main className="w-full max-w-[1800px] mx-auto px-4 pt-12 pb-24 sm:px-12 sm:pt-16 flex flex-col items-center justify-center">
+        {loadError ? (
+          <div role="alert" className="text-center py-16 font-['Montserrat',_sans-serif] text-[rgba(30,30,30,0.8)]">
+            <p className="mb-4">We couldn&apos;t load the journal right now.</p>
+            <Link href={activeTag ? `/journal?tag=${encodeURIComponent(activeTag)}` : "/journal"} className="font-semibold text-[#6B4E37] underline">
+              Try again
+            </Link>
           </div>
+        ) : articles.length === 0 ? (
+          <div className="text-center py-16 font-['Montserrat',_sans-serif] text-[rgba(30,30,30,0.8)]">
+            {activeTag ? (
+              <>
+                <p className="mb-4">No articles in &ldquo;{activeTag}&rdquo; yet.</p>
+                <Link href="/journal" className="font-semibold text-[#6B4E37] underline">
+                  See all articles
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="mb-4">New stories are on their way. In the meantime, explore the collection.</p>
+                <Link href="/shop" className="font-semibold text-[#6B4E37] underline">
+                  Shop the collection
+                </Link>
+              </>
+            )}
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 w-full list-none p-0 m-0">
+            {articles.map((article, idx) => (
+              <li key={article.id} className="flex">
+                <JournalCard article={article} priority={idx < 3} />
+              </li>
+            ))}
+          </ul>
         )}
 
-        {/* View More Button */}
-        {pageInfo.hasNextPage && (
-          <div className="flex justify-center items-center mt-16">
+        {pageInfo.hasNextPage && !loadError && (
+          <div className="flex flex-col justify-center items-center gap-3 mt-16">
             <button
+              type="button"
               onClick={loadMore}
               disabled={isLoading}
-              className="flex items-center gap-2.5 px-8 py-3.5 border border-black/15 bg-white text-black font-sans text-xs font-bold tracking-wider uppercase rounded-full shadow-sm hover:bg-[#FFFFFF] hover:border-black/30 transition-all duration-300 disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-2.5 px-8 py-3.5 border border-black/20 bg-white text-black font-sans text-xs font-bold tracking-wider uppercase rounded-full shadow-sm hover:border-black/40 transition-all duration-300 disabled:opacity-60 cursor-pointer"
             >
               {isLoading ? (
                 <>
-                  <Loader2 className="animate-spin" size={14} />
+                  <Loader2 className="animate-spin" size={14} aria-hidden="true" />
                   Loading...
                 </>
               ) : (
                 <>
-                  View More Stories
-                  <ArrowRight size={14} />
+                  View more articles
+                  <ArrowRight size={14} aria-hidden="true" />
                 </>
               )}
             </button>
+            <p role="status" className="font-['Montserrat',_sans-serif] text-sm text-[#9B2C2C] m-0 min-h-[1.25rem]">
+              {moreError ? "Couldn't load more articles. Please try again." : ""}
+            </p>
           </div>
         )}
       </main>

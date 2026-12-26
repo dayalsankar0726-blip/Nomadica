@@ -1,6 +1,6 @@
 # Nomadica — Premium Travel Lifestyle Apparel & Adventure Wear
 
-[![Next.js](https://img.shields.io/badge/Next.js-16.2.7-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.4.5-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19.2.4-blue?style=for-the-badge&logo=react)](https://react.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-38bdf8?style=for-the-badge&logo=tailwindcss)](https://tailwindcss.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178c6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
@@ -81,15 +81,15 @@ Nomadica was built from the ground up as a bespoke travel lifestyle storefront. 
 
 | Category | Technology | Purpose |
 |---|---|---|
-| **Framework** | Next.js 16.2.7 (App Router) | Server Components, dynamic streaming, async params, metadata generation |
+| **Framework** | Next.js 16.4.5 (App Router) | Server Components, dynamic streaming, async params, metadata generation |
 | **Library** | React 19.2.4 & React DOM 19.2.4 | Modern concurrent rendering, hooks, and lifecycle management |
 | **Styling** | Tailwind CSS v4 & PostCSS | Utility-first styling with custom theme CSS variables and animations |
 | **Icons & Typography** | Lucide React, Flaticon UIcons, Google Fonts | Playfair Display & Montserrat |
-| **E-Commerce API** | Shopify Storefront & Admin GraphQL (2024-01) | Catalog retrieval, customer auth, cart management, draft orders |
+| **E-Commerce API** | Shopify Storefront & Admin GraphQL (2026-10, set by `SHOPIFY_API_VERSION`) | Catalog retrieval, customer auth, cart management, draft orders |
 | **Payment Gateway** | Razorpay SDK (`razorpay@^2.9.6`) | Indian and international cards, UPI QR payments, webhook signatures |
 | **Security** | Custom Token Bucket Limiter (`lib/rate-limit/tokenBucket.ts`) | Sliding window rate limiting across `/api/*` routes |
 | **Animation** | Framer Motion (`^12.40.0`) | Smooth micro-interactions, modal overlays, slide-overs |
-| **Testing** | k6 (`k6_testing.js`) | Load, stress, and rate-limit verification |
+| **Testing** | Vitest (`tests/unit`), k6 (`tests/load`) | Unit tests for checkout, orders and rate limiting; load and rate-limit verification |
 
 ---
 
@@ -119,8 +119,8 @@ Nomadica was built from the ground up as a bespoke travel lifestyle storefront. 
 - **Dual Payment Integration**:
   - **Razorpay**: Server-side order creation (`amount` in paise), secure client-side popup SDK checkout, and server-side HMAC SHA256 signature verification.
   - **Cash on Delivery (COD)**: Zero upfront charge checkout option.
-  - **Mock Payment Gateway (`lib/payment/mock-gateway.ts`)**: Built-in test harness with simulated card numbers (`1` = approve, `2` = decline, `3` = error) for rapid testing without merchant credentials.
-- **Shopify Merchant Order Transition**: Automatically generates a Shopify `DraftOrder` via Admin API with decoded GIDs and completes it (`draftOrderComplete`) to reflect directly in the Shopify Merchant Dashboard.
+- **Server-side pricing**: The browser only sends the cart ID. The server loads the cart from Shopify and works out prices, shipping and the total (`lib/checkout/serverCart.ts`).
+- **Shopify Merchant Order Transition**: Creates a Shopify `DraftOrder` from the server-side cart via the Admin API and completes it (`draftOrderComplete`). Razorpay orders are marked paid only after the signature, payment status, cart and amount all match; COD orders are marked payment pending.
 - **Guest & Authenticated Checkout**: Seamless address auto-population for logged-in users alongside guest checkout support.
 
 ### 👤 Customer Account Management
@@ -164,12 +164,11 @@ nomadica/
 │   │   ├── wishlist/page.tsx            # Customer saved items view
 │   │   └── page.tsx                     # Account overview dashboard
 │   ├── api/                             # Serverless Route Handlers
-│   │   ├── auth/                        # Auth endpoints (login, register, logout, status, callback)
+│   │   ├── auth/                        # Auth endpoints (login, register, logout, status)
 │   │   ├── cart/                        # Cart endpoints (create, fetch, update, remove lines)
 │   │   ├── checkout/route.ts            # Razorpay order create, verify & Shopify order sync
 │   │   ├── collections/                 # Collection endpoints (list, get by ID, get by handle)
 │   │   ├── customers/                   # Customer profile & address endpoints
-│   │   ├── dev/generate-token/          # Dev token utility
 │   │   ├── journal/route.ts             # Blog articles listing endpoint
 │   │   ├── mockups/route.ts             # Metaobject lifestyle mockups lookup
 │   │   ├── orders/                      # Orders listing & tracking endpoints
@@ -237,7 +236,6 @@ nomadica/
 │       └── SnowBallLoader.tsx           # Custom branded loader
 ├── lib/                                 # Server & shared utility libraries
 │   ├── images/shopifyImage.ts           # Shopify CDN image loader & size optimizer
-│   ├── payment/mock-gateway.ts          # Offline/dev simulated card payment gateway
 │   ├── rate-limit/tokenBucket.ts        # In-memory token bucket rate limiter
 │   ├── schema/                          # JSON-LD schema builders
 │   │   ├── article.ts                   # BlogPosting schema
@@ -252,7 +250,6 @@ nomadica/
 │   │   ├── canonical.ts                 # Dynamic canonical URL builder
 │   │   └── metadata.ts                  # OpenGraph & Twitter metadata generator
 │   └── shopify/                         # Shopify GraphQL API Client
-│       ├── auth.ts                      # OAuth handler for admin dev flows
 │       ├── client.ts                    # Base ShopifyClient, StorefrontClient, AdminClient
 │       ├── journal.ts                   # Blog articles GraphQL fetchers & reading time
 │       ├── products.ts                  # Product & collection fetchers + mock fallbacks
@@ -264,9 +261,9 @@ nomadica/
 │   ├── mockData.ts                      # Rich fallback catalog (products, orders, addresses)
 │   ├── productFilters.ts                # Multi-attribute filtering & sorting algorithms
 │   ├── productGroup.ts                  # Swatch grouping & base style parser
-│   ├── shopifySession.ts                # Server-side Shopify session persistence
 │   └── hooks/useAuth.ts                 # Client authentication state hook & cookie sync
-├── k6_testing.js                        # k6 load, stress, and rate-limiting test suite
+├── tests/unit/                          # Vitest unit tests
+├── tests/load/                          # k6 load and rate-limit tests
 ├── proxy.ts                             # Next.js request proxy / middleware for rate limiting
 ├── shopify.app.toml                     # Shopify Custom App configuration & scopes
 ├── POST_SEO.md                          # Post-deployment SEO verification checklist
@@ -373,7 +370,7 @@ When present, the frontend extracts the lifestyle model shot and layers it into 
 
 ## 8. Payment Processing Pipeline
 
-The checkout system supports a production Razorpay flow alongside an offline development mock gateway:
+The checkout supports Razorpay (card/UPI) and cash on delivery. Every amount comes from the server-side cart:
 
 ```
                           ┌──────────────────────────┐
@@ -382,22 +379,23 @@ The checkout system supports a production Razorpay flow alongside an offline dev
                                         │
                          Select Payment Method?
                                         │
-               ┌────────────────────────┼────────────────────────┐
-               ▼                        ▼                        ▼
-       [ Razorpay (Card/UPI) ]       [ Cash on Delivery ]     [ Dev Mock Card ]
-               │                        │                        │
-       1. POST /api/checkout            │                        │
-          action: "create"              │                        │
-          (Gets Razorpay orderId)       │                        │
-               │                        │                        │
-       2. Client opens Razorpay Modal   │                        │
-          (Customer pays)               │                        │
-               │                        │                        │
-       3. POST /api/checkout            │                        │
-          action: "verify"              │                        │
-          (HMAC SHA256 Verification)    │                        │
-               │                        │                        │
-               └────────────────────────┼────────────────────────┘
+               ┌────────────────────────┴────────────────┐
+               ▼                                         ▼
+       [ Razorpay (Card/UPI) ]                   [ Cash on Delivery ]
+               │                                         │
+       1. POST /api/checkout { action: "create", cartId }│
+          (server prices cart, creates Razorpay order)   │
+               │                                         │
+       2. Client opens Razorpay Modal                    │
+          (Customer pays)                                │
+               │                                POST /api/checkout
+       3. POST /api/checkout { action: "verify" }  { action: "cod", cartId }
+          (signature, payment status, amount           (payment pending)
+           and cart all checked)                         │
+          or Razorpay webhook, if the browser            │
+          never reports back                             │
+               │                                         │
+               └────────────────────────┬────────────────┘
                                         │
                                         ▼
                         ┌───────────────────────────────┐
@@ -418,26 +416,47 @@ The checkout system supports a production Razorpay flow alongside an offline dev
                         └───────────────────────────────┘
 ```
 
-### Mock Test Cards (Development Mode)
-When testing without Razorpay live keys:
-- **Card Number `1`**: Simulates successful payment.
-- **Card Number `2`**: Simulates a card decline.
-- **Card Number `3`**: Simulates a payment processing failure.
+### Razorpay webhook (required for card/UPI)
+
+The browser confirms each payment after the Razorpay popup closes. If the customer closes the tab or loses connection first, the payment is taken but the browser never reports back. The webhook covers that case: Razorpay calls `/api/webhooks/razorpay` server-to-server, and the server creates the same order from the cart ID and shipping details stored on the Razorpay order.
+
+Setup in the Razorpay dashboard (Settings > Webhooks), separately for test and live mode:
+1. Webhook URL: `https://<your-domain>/api/webhooks/razorpay`
+2. Secret: any strong random value; set the same value as `RAZORPAY_WEBHOOK_SECRET`.
+3. Active events: `payment.captured` and `order.paid`.
+
+How duplicates are prevented: each paid Shopify order is tagged `rzp-<payment id>`. Before creating an order, the server looks for an order or open draft order with that tag and reuses it, and a short lock (shared via Redis when configured) stops the browser and webhook creating the order at the same moment.
+
+If a payment can't be turned into an order automatically (for example the cart changed after payment), the server logs `PAYMENT NEEDS MANUAL REVIEW` with the payment ID; handle it from the Razorpay dashboard. The webhook does not need a local URL: test it on a Vercel preview deployment.
+
+### Discount codes
+
+Discount codes are created in Shopify admin (Discounts) and validated by Shopify:
+
+- The cart page sends the code to `POST /api/cart/[id]/discount`, which applies it to the Shopify cart (`cartDiscountCodesUpdate`). Codes Shopify doesn't accept are removed and reported as invalid; `DELETE` removes codes.
+- The cart and checkout pages show the server's price summary (`pricing` on `GET /api/cart/[id]`): subtotal, discount, shipping and total. Free shipping applies when the merchandise total after discounts is over ₹2,000.
+- Before charging (Razorpay) or placing a cash-on-delivery order, the server asks Shopify to price the order with `draftOrderCalculate`. If Shopify's total differs from the cart (for example a code expired), checkout stops and asks the customer to review their bag, so the amount charged always matches the order.
+- Orders are created with the same codes and with automatic discounts enabled.
+- In local sample mode only, `WELCOME10` (10%) and `EXPLORE20` (20%) work as sample codes.
+
+### Testing payments
+Use Razorpay test keys (`rzp_test_...`) and Razorpay's published test cards and UPI IDs. In local sample mode (no Shopify keys), cash-on-delivery orders are saved in the browser only.
 
 ---
 
 ## 9. Rate Limiting & Security
 
-All API routes are guarded by a sliding-window token bucket algorithm implemented in `lib/rate-limit/tokenBucket.ts` and enforced via `proxy.ts`:
+All `/api` routes are rate limited per client IP in `proxy.ts` (`lib/rate-limit/sharedLimiter.ts`):
 
-- **Capacity**: 100 tokens per IP address.
-- **Refill Rate**: 20 tokens per second (1 token replenished every 50ms).
-- **Auto-Cleanup**: Periodically purges stale IP buckets after 1 hour of inactivity.
-- **Rate Limit Response**:
-  - HTTP Status: `429 Too Many Requests`
-  - Header `X-RateLimit-Limit`: `100`
-  - Header `X-RateLimit-Remaining`: Count of remaining tokens
-  - Header `Retry-After`: `1`
+- **Shared store**: With `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or Vercel KV) set, counts are shared across all server instances: 600 requests per IP per minute.
+- **Fallback**: Without a store, or if it is down, an in-memory token bucket (`lib/rate-limit/tokenBucket.ts`, 100 tokens, 20/second refill) limits each instance.
+- **Client IP**: Taken from Vercel's `x-vercel-forwarded-for` / `x-real-ip`, or the first `x-forwarded-for` entry.
+- **Rate Limit Response**: HTTP `429 Too Many Requests` with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `Retry-After` headers.
+
+Other protections:
+- The Shopify Admin token is read only from server environment settings and is never sent to the browser, cookies or disk.
+- Customer data (orders, profile, addresses) is read only with the signed-in customer's own Shopify token.
+- Sample data and sample sign-in exist only in local development without Shopify keys.
 
 ---
 
@@ -468,23 +487,24 @@ cp .env.example .env.local
 
 ### Environment Variables Reference
 
-| Variable | Required? | Example / Default | Description |
+| Variable | Required? | Example | Description |
 |---|---|---|---|
-| `SHOPIFY_APP_URL` | **Yes** | `https://your-store.myshopify.com` | Primary Shopify store domain |
-| `NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN` | Optional | `atkn_f718a4b6...` | Public Storefront API token for catalog queries |
-| `NEXT_PUBLIC_SHOPIFY_API_VERSION` | Optional | `2024-01` | Shopify GraphQL API version |
-| `SHOPIFY_CLIENT_ID` | Dev Only | `7dc870f1...` | Shopify Custom App OAuth Client ID |
-| `SHOPIFY_CLIENT_SECRET` | Dev Only | `shpss_8589...` | Shopify Custom App OAuth Client Secret |
-| `SHOPIFY_ADMIN_ACCESS_TOKEN` | Optional | `shpat_...` | Admin token for Shopify draft order creation |
-| `SHOPIFY_ADMIN_SHOP` | Optional | `your-store.myshopify.com` | Merchant domain for Admin API requests |
-| `RAZORPAY_KEY_ID` | Optional | `rzp_test_...` | Razorpay public key ID |
-| `RAZORPAY_KEY_SECRET` | Optional | `your_secret...` | Razorpay private secret for signature verification |
-| `NEXT_PUBLIC_APP_URL` | Optional | `https://www.nomadica.com` | Production canonical base URL |
-| `NEXT_PUBLIC_GA_ID` | Optional | `G-XXXXXXXXXX` | Google Analytics 4 Measurement ID |
-| `NEXT_PUBLIC_GTM_ID` | Optional | `GTM-XXXXXXX` | Google Tag Manager Container ID |
-| `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` | Optional | `token` | Google Search Console verification token |
+| `SHOPIFY_APP_URL` | Production | `your-store.myshopify.com` | Shopify store domain |
+| `NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN` | Production | `atkn_...` | Public Storefront API token: catalog, cart, customer accounts |
+| `SHOPIFY_CLIENT_ID` | Production | `abc123...` | Client ID of the dashboard's Shopify app (made in the Shopify Dev Dashboard). With the secret, the server trades it for an Admin API key that lasts about 24 hours and renews it by itself. Needs the access listed on the dashboard's Settings page. |
+| `SHOPIFY_CLIENT_SECRET` | Production | `shpss_...` | Client secret of that app. Server only; never expose it to the browser. |
+| `SHOPIFY_ADMIN_ACCESS_TOKEN` | Optional | `shpat_...` | Only for an older app made in Shopify admin before 2026: its permanent Admin API token, used instead of the Client ID and secret when set. Never expose it to the browser. |
+| `SHOPIFY_API_VERSION` | Optional | `2026-10` | Shopify API version for Storefront and Admin requests. Shopify supports each version for about 12 months, so review it yearly. |
+| `SHOPIFY_ADMIN_SHOP` | Optional | `your-store.myshopify.com` | Admin API domain; defaults to `SHOPIFY_APP_URL` |
+| `RAZORPAY_KEY_ID` | For card/UPI | `rzp_test_...` | Razorpay key ID |
+| `RAZORPAY_KEY_SECRET` | For card/UPI | `...` | Razorpay secret, used to verify payments on the server |
+| `RAZORPAY_WEBHOOK_SECRET` | For card/UPI | `...` | Secret set on the Razorpay webhook; used to verify webhook calls (see section 8) |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Recommended | `https://...upstash.io` | Shared rate-limit store. Vercel KV's `KV_REST_API_URL` / `KV_REST_API_TOKEN` also work. Without it, limits are per server instance. |
+| `NEXT_PUBLIC_APP_URL` | Optional | `https://www.nomadica.com` | Canonical base URL |
+| `NEXT_PUBLIC_GA_ID` / `NEXT_PUBLIC_GTM_ID` | Optional | `G-XXXX` / `GTM-XXXX` | Analytics |
+| `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` | Optional | `token` | Search Console verification |
 
-> **Note**: If Shopify credentials are omitted, Nomadica automatically falls back to its built-in catalog in `utils/mockData.ts`, allowing full visual and functional testing out of the box.
+> **Sample mode:** when `npm run dev` runs without the Shopify values, the site uses built-in sample products, sign-in, addresses and orders so you can work on the UI. Production builds never use sample data: they show an error instead.
 
 ---
 
@@ -535,16 +555,19 @@ npm run start
 
 ## 13. Testing & Performance Benchmarks
 
-### Load & Rate-Limiting Testing (k6)
-The repository includes an automated k6 testing suite in `k6_testing.js` containing three execution scenarios:
-
-1. **Smoke Test**: Single virtual user (VU) validating general browse flows.
-2. **Ramping Load Test**: Up to 5 concurrent virtual users testing standard navigation without triggering limits.
-3. **Rate Limit Stress Test**: 15 concurrent virtual users bombarding endpoints to assert that `proxy.ts` correctly triggers HTTP `429 Too Many Requests` responses when token thresholds are exceeded.
-
-#### Running k6:
+### Checks
 ```bash
-k6 run k6_testing.js
+npm run typecheck   # TypeScript
+npm run lint        # ESLint
+npm test            # Vitest unit tests (tests/unit)
+npm run build       # Production build
+```
+
+### Load & Rate-Limiting Testing (k6)
+`tests/load/k6_rate_limit.js` runs three scenarios: a smoke test (1 user), a ramping load test (up to 5 users) and a rate-limit stress test (15 users) that expects HTTP `429` responses. `tests/load/k6_browser.js` is a k6 browser check of the main pages.
+
+```bash
+k6 run tests/load/k6_rate_limit.js
 ```
 
 ---

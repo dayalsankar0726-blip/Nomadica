@@ -18,6 +18,12 @@ const nextConfig: NextConfig = {
         hostname: "cdn.shopify.com",
         pathname: "/**",
       },
+      {
+        // Images uploaded in the content admin (/admin).
+        protocol: "https",
+        hostname: "*.supabase.co",
+        pathname: "/storage/v1/object/public/site-media/**",
+      },
     ],
   },
   async redirects() {

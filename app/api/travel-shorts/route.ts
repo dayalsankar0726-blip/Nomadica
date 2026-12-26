@@ -1,5 +1,12 @@
 // app/api/travel-shorts/route.ts
+//
+// Third-party YouTube travel films shown on /brand/story ("Travel inspiration"). These are
+// NOT Nomadica's own content; each one is credited to its channel on the page.
+// Videos added in the dashboard (/admin > Travel videos, stored in Supabase's travel_videos
+// table; the demo dashboard's memory on a computer without Supabase keys) replace this list
+// as soon as at least one is active; this list is only the fallback.
 import { NextRequest, NextResponse } from 'next/server';
+import { getTravelVideos } from '@/lib/content/read';
 
 interface VerifiedVideo {
   id: string;
@@ -252,29 +259,20 @@ export async function GET(request: NextRequest) {
 
     const pageSize = Math.min(Number(searchParams.get('pageSize')) || 10, 24);
     
-    // Filter the verified videos based on scoring system
-    const filteredVideos = VERIFIED_YOUTUBE_VIDEOS.filter(video => {
-      const title = video.title.toLowerCase();
-      let score = 0;
+    // The store's own videos, in the order set in /admin > Travel videos. Without any, the
+    // built-in list is filtered and shuffled as before.
+    const adminVideos = await getTravelVideos();
+    const shuffledVideos = adminVideos
+      ? adminVideos.map((v) => ({ id: v.videoId, title: v.title, author: v.channelTitle }))
+      : seededShuffle(VERIFIED_YOUTUBE_VIDEOS.filter((video) => {
+          const title = video.title.toLowerCase();
+          let score = 0;
+          for (const word of POSITIVE_KEYWORDS) if (title.includes(word)) score += 3;
+          for (const word of COUNTRY_KEYWORDS) if (title.includes(word)) score += 5;
+          for (const word of NEGATIVE_KEYWORDS) if (title.includes(word)) score -= 10;
+          return score >= 5;
+        }), 42);
 
-      for (const word of POSITIVE_KEYWORDS) {
-        if (title.includes(word)) score += 3;
-      }
-
-      for (const word of COUNTRY_KEYWORDS) {
-        if (title.includes(word)) score += 5;
-      }
-
-      for (const word of NEGATIVE_KEYWORDS) {
-        if (title.includes(word)) score -= 10;
-      }
-
-      return score >= 5;
-    });
-
-    // Shuffle the filtered video list deterministically using a fixed seed (e.g. 42)
-    const shuffledVideos = seededShuffle(filteredVideos, 42);
-    
     const startIndex = (page - 1) * pageSize;
     const endIndex = startIndex + pageSize;
     const pageItems = shuffledVideos.slice(startIndex, endIndex);
@@ -291,9 +289,6 @@ export async function GET(request: NextRequest) {
     // If there are more items in the pool, set the next page token
     const hasMore = endIndex < shuffledVideos.length;
     const nextPageToken = hasMore ? String(page + 1) : null;
-
-    // Simulate small latency to show loading state skeletons
-    await new Promise((resolve) => setTimeout(resolve, 400));
 
     return NextResponse.json({
       videos,
