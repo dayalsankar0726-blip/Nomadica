@@ -10,6 +10,7 @@ import Link from "next/link";
 import Image from "next/image";
 import ProductCard from "@/components/shop/ProductCard";
 import { ProductCardSkeleton } from "@/components/ui/Skeleton";
+import { SOLD_OUT_PHOTO, SoldOutLabel } from "@/components/shop/SoldOutLabel";
 import { formatINR } from "@/lib/pricing";
 import type { ProductLayout } from "@/lib/content/sections";
 
@@ -33,11 +34,12 @@ function FeatureTile({ product, priority }: { product: any; priority?: boolean }
   const name = nameOf(product);
   const onSale = product.originalPrice && product.originalPrice > product.price;
   return (
-    <Link href={hrefOf(product)} className="pls-feature" aria-label={`${name}, ${formatINR(product.price)}`}>
+    <Link href={hrefOf(product)} className="pls-feature" aria-label={`${name}, ${formatINR(product.price)}${product.soldOut ? ", sold out" : ""}`}>
       {product.image && (
-        <Image src={product.image} alt="" fill priority={priority} sizes="(min-width: 1024px) 50vw, 100vw" style={{ objectFit: "cover" }} />
+        <Image src={product.image} alt="" fill priority={priority} sizes="(min-width: 1024px) 50vw, 100vw" style={{ objectFit: "cover", ...(product.soldOut ? SOLD_OUT_PHOTO : {}) }} />
       )}
       <span aria-hidden="true" className="pls-feature-shade" />
+      {product.soldOut && <SoldOutLabel />}
       <span className="pls-feature-text">
         {product.badge && <span className="pls-badge">{product.badge}</span>}
         <span className="pls-feature-name">{name}</span>
@@ -45,7 +47,7 @@ function FeatureTile({ product, priority }: { product: any; priority?: boolean }
           {formatINR(product.price)}
           {onSale && <s style={{ opacity: 0.75, marginLeft: 8, fontWeight: 400 }}>{formatINR(product.originalPrice)}</s>}
         </span>
-        <span className="pls-feature-cta">Shop now</span>
+        <span className="pls-feature-cta">{product.soldOut ? "View product" : "Shop now"}</span>
       </span>
     </Link>
   );
@@ -58,7 +60,8 @@ function ListRow({ product }: { product: any }) {
     <li>
       <Link href={hrefOf(product)} className="pls-row">
         <span className="pls-row-img">
-          {product.image && <Image src={product.image} alt="" fill sizes="96px" style={{ objectFit: "cover" }} />}
+          {product.image && <Image src={product.image} alt="" fill sizes="96px" style={{ objectFit: "cover", ...(product.soldOut ? SOLD_OUT_PHOTO : {}) }} />}
+          {product.soldOut && <SoldOutLabel small />}
         </span>
         <span style={{ minWidth: 0 }}>
           <span className="pls-row-name">{name}</span>

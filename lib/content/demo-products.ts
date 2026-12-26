@@ -6,6 +6,7 @@
 // page load. Nothing reaches Shopify.
 import { MOCK_PRODUCTS, type MockProduct } from '@/utils/mockData';
 import type { AdminProductDetail, AdminProductSummary, ProductInput } from './products';
+import { STALE_STOCK, type InventoryItem, type StockChange, type StockRow } from './inventory';
 import { demoCollectionIdsFor, setDemoCollectionsFor } from './demo-collections';
 
 /** The admin id of a sample product ("1" → gid://shopify/Product/1). Fixed, so Edit links survive restarts. */
@@ -21,6 +22,7 @@ export const colourCode = (name: string) =>
 
 let nextVariant = 50000;
 const variantGid = () => `gid://shopify/ProductVariant/${nextVariant++}`;
+const inventoryGid = () => `gid://shopify/InventoryItem/${nextVariant++}`;
 
 type DemoProduct = AdminProductDetail;
 
@@ -127,7 +129,7 @@ export const demoProducts = {
       tags: input.tags,
       images: input.images.map((img, i) => ({ ...img, id: img.id ?? `gid://shopify/MediaImage/${Date.now()}${i}` })),
       options: input.options,
-      variants: input.variants.map((v) => ({ ...v, id: v.id ?? variantGid() })),
+      variants: input.variants.map((v) => ({ ...v, id: v.id ?? variantGid(), inventoryItemId: v.inventoryItemId ?? inventoryGid() })),
       collectionIds: input.collectionIds,
       published: input.published,
       updatedAt: new Date().toISOString(),
@@ -149,6 +151,46 @@ export const demoProducts = {
   async remove(id: string): Promise<{ ok: true } | { error: string }> {
     g.__nomadicaDemoProductsV4 = demoProductStore().filter((p) => p.id !== id);
     setDemoCollectionsFor(id, []);
+    return { ok: true };
+  },
+  async inventory(): Promise<{ items: InventoryItem[]; more: boolean }> {
+    const items = demoProductStore()
+      .filter((p) => p.status !== 'ARCHIVED')
+      .map((p) => ({
+        id: p.id,
+        title: p.title,
+        handle: p.handle,
+        imageUrl: p.images[0]?.url ?? null,
+        status: p.status,
+        published: p.published,
+        tracked: true,
+        total: p.variants.reduce((n, v) => n + v.stock, 0),
+        variantsCount: p.variants.length,
+        someOut: p.variants.some((v) => v.stock <= 0),
+        sellsWhenOut: false,
+      }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    return { items, more: false };
+  },
+  async stock(id: string): Promise<StockRow[] | null> {
+    const p = demoProductStore().find((x) => x.id === id);
+    if (!p) return null;
+    return p.variants.map((v) => ({
+      inventoryItemId: v.inventoryItemId ?? '',
+      label: v.options.join(' / '),
+      sku: v.sku,
+      tracked: true,
+      sellsWhenOut: false,
+      available: v.stock,
+    }));
+  },
+  async setStock(changes: StockChange[]): Promise<{ ok: true } | { error: string }> {
+    const rows = demoProductStore().flatMap((p) => p.variants);
+    const pairs = changes.map((c) => ({ c, row: rows.find((v) => v.inventoryItemId === c.inventoryItemId) }));
+    if (pairs.some(({ row }) => !row)) return { error: 'This product no longer exists.' };
+    // All or nothing, like Shopify.
+    if (pairs.some(({ c, row }) => row!.stock !== c.from)) return { error: STALE_STOCK };
+    for (const { c, row } of pairs) row!.stock = c.to;
     return { ok: true };
   },
 };

@@ -88,6 +88,7 @@ function mapProductNode(node: Json) {
     metafieldProductType: node.metafieldProductType,
     productTypeConfiguration: node.productTypeConfiguration,
     variants: node.variants,
+    availableForSale: node.availableForSale,
     images: node.images,
     handle: node.handle,
     createdAt: node.createdAt || "",

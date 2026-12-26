@@ -2,7 +2,8 @@
 //
 // "Website details" the store owner edits in the dashboard (Settings → Website details):
 // contact details, shop rules (shipping fee, free-shipping amount, return window, delivery
-// times) and the order collections appear in. Saved in Shopify as one shop metafield
+// times), the order collections appear in, and what happens to sold-out products (set on the
+// Inventory page). Saved in Shopify as one shop metafield
 // (namespace "nomadica", key "site_settings", JSON), so Shopify stays the single source.
 //
 // Client-safe: types, defaults and validation only. Read them with getSiteSettings() on the
@@ -58,6 +59,10 @@ export const SITE_SETTINGS_SCHEMA = z.object({
     deliveryDays: days,
     refundDays: days,
   }),
+  stock: z.object({
+    /** Sold-out products on the website: "label" = shown faded with a Sold out label, "hide" = left out of lists. */
+    soldOut: z.enum(['label', 'hide']),
+  }),
   /** Collection handles in the order lists show them; others follow in Shopify's order. */
   collectionOrder: z.array(z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,254}$/)).max(250),
 });
@@ -85,6 +90,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     deliveryDays: POLICY.deliveryDays,
     refundDays: POLICY.refundDays,
   },
+  stock: { soldOut: 'label' },
   collectionOrder: DEFAULT_COLLECTION_ORDER,
 };
 
@@ -103,7 +109,7 @@ export function mergeSiteSettings(raw: unknown): SiteSettings {
     const parsed = shape.safeParse(merged);
     return (parsed.success ? parsed.data : DEFAULT_SITE_SETTINGS[key]) as SiteSettings[K];
   };
-  return { contact: group('contact'), rules: group('rules'), collectionOrder: group('collectionOrder') };
+  return { contact: group('contact'), rules: group('rules'), stock: group('stock'), collectionOrder: group('collectionOrder') };
 }
 
 // ---------------------------------------------------------------------------

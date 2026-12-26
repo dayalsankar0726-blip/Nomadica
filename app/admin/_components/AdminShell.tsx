@@ -8,7 +8,7 @@ import {
   Alert, Avatar, Box, Button, Chip, Divider, Drawer, IconButton, InputBase, ListItemIcon, Menu, MenuItem, Stack, Typography,
 } from "@mui/material";
 import {
-  Building2, CalendarDays, CircleHelp, Clapperboard, ExternalLink, FileText, KeyRound, ListTree, LayoutDashboard, LayoutGrid, LogOut, Menu as MenuIcon, Newspaper, Package,
+  Boxes, Building2, CalendarDays, CircleHelp, Clapperboard, ExternalLink, FileText, KeyRound, ListTree, LayoutDashboard, LayoutGrid, LogOut, Menu as MenuIcon, Newspaper, Package,
   PanelsTopLeft, ReceiptText, Search, Settings, ShoppingBag, Sparkles, Star, TrendingUp, UserRound, Users,
 } from "lucide-react";
 import { signOut } from "../actions";
@@ -38,6 +38,7 @@ function navGroups(isOwner: boolean): NavGroup[] {
       items: [
         { href: "/admin", label: "Dashboard", icon: LayoutDashboard, match: (p) => p === "/admin" },
         { href: "/admin/orders", label: "Orders", icon: ReceiptText, match: under("/admin/orders") },
+        { href: "/admin/inventory", label: "Inventory", icon: Boxes, match: under("/admin/inventory") },
         { href: "/admin/customers", label: "Customers", icon: UserRound, match: under("/admin/customers") },
       ],
     },

@@ -6,7 +6,7 @@ import { CheckCircle2, CircleAlert, KeyRound, Store, Users } from "lucide-react"
 
 export const SHOPIFY_SCOPES: { scope: string; why: string }[] = [
   { scope: "read_products, write_products", why: "Products and collections pages" },
-  { scope: "read_inventory, write_inventory", why: "Stock for each size" },
+  { scope: "read_inventory, write_inventory", why: "Inventory page: stock for each size" },
   { scope: "read_locations", why: "Which warehouse the stock is in" },
   { scope: "read_publications, write_publications", why: "Show or hide products on the website" },
   { scope: "read_content, write_content", why: "Articles for the Journal page (Shopify blog) and Website details" },

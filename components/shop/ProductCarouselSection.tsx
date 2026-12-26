@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Heart, X, type LucideIcon } from "lucide-rea
 import Image from "next/image";
 import { getShopifyImageUrl } from "@/lib/images/shopifyImage";
 import { formatINR } from "@/lib/pricing";
+import { SOLD_OUT_PHOTO, SoldOutLabel } from "@/components/shop/SoldOutLabel";
 import { api } from "@/components/api/api";
 import { useAuth, getStoredAuth } from "@/utils/hooks/useAuth";
 import { useRouter } from "next/navigation";
@@ -381,6 +382,8 @@ export function ProductCarouselSection({
                   // Wishlist the colour the shopper is looking at, not the group's first colour.
                   const wishlistId: string = activeVar?.id || product.id;
                   const isSaved = wishlistSet.has(wishlistId);
+                  // Until a colour is picked, sold out means every colour is.
+                  const showSoldOut = !!(hasInteracted ? activeVar?.soldOut ?? product.soldOut : product.soldOut);
 
                   return (
                     <div
@@ -426,12 +429,15 @@ export function ProductCarouselSection({
                                 style={{
                                   objectFit: "cover",
                                   transform: isHovered ? "scale(1.05)" : "scale(1)",
-                                  transition: "transform 0.6s cubic-bezier(0.25, 1, 0.5, 1)"
+                                  transition: "transform 0.6s cubic-bezier(0.25, 1, 0.5, 1)",
+                                  ...(showSoldOut ? SOLD_OUT_PHOTO : {})
                                 }}
                               />
                             )}
                           </div>
                         </Link>
+
+                        {showSoldOut && <SoldOutLabel />}
 
                         <button
                           type="button"

@@ -4,20 +4,21 @@
 import { updateTag } from 'next/cache';
 import { adminForAction } from '@/lib/content/auth';
 import { SETTINGS_TAG, SITE_SETTINGS_SCHEMA } from '@/lib/settings/site-settings';
-import { writeSiteSettings } from '@/lib/settings/server';
+import { changeSiteSettings } from '@/lib/settings/server';
 
 export type SettingsResult = { ok: true } | { ok: false; error: string; problems?: string[] };
 
 export async function saveSiteSettings(input: unknown): Promise<SettingsResult> {
   const admin = await adminForAction('owner');
   if ('error' in admin) return { ok: false, error: admin.error };
-  const parsed = SITE_SETTINGS_SCHEMA.safeParse(input);
+  // The sold-out choice is set on the Inventory page (saveSoldOutDisplay), so it isn't in this form.
+  const parsed = SITE_SETTINGS_SCHEMA.omit({ stock: true }).safeParse(input);
   if (!parsed.success) {
     const problems = [...new Set(parsed.error.issues.map((i) => i.message))];
     return { ok: false, error: `Fix ${problems.length} thing${problems.length === 1 ? '' : 's'} before saving.`, problems };
   }
   try {
-    await writeSiteSettings(parsed.data);
+    await changeSiteSettings((current) => ({ ...current, ...parsed.data }));
   } catch (err) {
     console.error('Could not save website details:', err);
     const msg = err instanceof Error ? err.message : '';

@@ -11,6 +11,7 @@
 // images and `variantsCount`. Test both on the first real save.
 import type { ShopifyAdminClient } from './client';
 import { textToHtml } from '@/lib/content/collections';
+import { STALE_STOCK, type InventoryItem, type StockChange, type StockRow } from '@/lib/content/inventory';
 import type { AdminProductDetail, AdminProductSummary, ProductInput, ProductStatus, ProductVariantRow } from '@/lib/content/products';
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -166,13 +167,7 @@ export class ShopifyProductsAdmin {
         .filter((row) => row.id && row.inventoryItemId && was.get(row.id)?.stock !== row.stock)
         .map((row) => ({ inventoryItemId: row.inventoryItemId, locationId, quantity: row.stock, changeFromQuantity: null }));
       if (quantities.length) {
-        const stock: Json = await this.client.request(
-          `mutation SetStock($input: InventorySetQuantitiesInput!, $key: String!) {
-            inventorySetQuantities(input: $input) @idempotent(key: $key) { userErrors { field message } }
-          }`,
-          { input: { name: 'available', reason: 'correction', quantities }, key: crypto.randomUUID() },
-        );
-        const stockError = firstError(stock.inventorySetQuantities.userErrors);
+        const stockError = firstError(await this.sendQuantities(quantities));
         if (stockError) return { error: `Saved, but the stock numbers weren't updated: ${stockError}` };
       }
     }
@@ -208,6 +203,117 @@ export class ShopifyProductsAdmin {
     );
     const error = firstError(data.productDelete.userErrors);
     return error ? { error } : { ok: true };
+  }
+
+  private async sendQuantities(quantities: Json[]): Promise<(UserError & { code?: string | null })[]> {
+    const data: Json = await this.client.request(
+      `mutation SetStock($input: InventorySetQuantitiesInput!, $key: String!) {
+        inventorySetQuantities(input: $input) @idempotent(key: $key) { userErrors { code field message } }
+      }`,
+      { input: { name: 'available', reason: 'correction', quantities }, key: crypto.randomUUID() },
+    );
+    return data.inventorySetQuantities.userErrors ?? [];
+  }
+
+  // --- Inventory page ----------------------------------------------------------------------
+
+  /** Every product with its total stock (up to 500, by name). `more` = the store has more than that. */
+  async inventory(): Promise<{ items: InventoryItem[]; more: boolean }> {
+    const items: InventoryItem[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 5; page++) {
+      const data: Json = await this.patiently(
+        // One variant is enough to know the "keep selling at zero" choice: Shopify sets it per
+        // product in practice, and the size-by-size view shows each one exactly.
+        `query AdminInventory($after: String) {
+          products(first: 100, after: $after, sortKey: TITLE) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              id title handle status tracksInventory totalInventory hasOutOfStockVariants
+              featuredMedia { preview { image { url } } }
+              variantsCount { count }
+              variants(first: 1) { nodes { inventoryPolicy } }
+              resourcePublicationsCount { count }
+            }
+          }
+        }`,
+        { after },
+      );
+      for (const p of data.products.nodes as Json[]) {
+        if (p.status === 'ARCHIVED') continue;
+        items.push({
+          id: p.id,
+          title: p.title,
+          handle: p.handle,
+          imageUrl: p.featuredMedia?.preview?.image?.url ?? null,
+          status: p.status as ProductStatus,
+          published: (p.resourcePublicationsCount?.count ?? 0) > 0,
+          tracked: p.tracksInventory !== false,
+          total: p.totalInventory ?? 0,
+          variantsCount: p.variantsCount?.count ?? 0,
+          someOut: !!p.hasOutOfStockVariants,
+          sellsWhenOut: p.variants?.nodes?.[0]?.inventoryPolicy === 'CONTINUE',
+        });
+      }
+      if (!data.products.pageInfo?.hasNextPage) return { items, more: false };
+      after = data.products.pageInfo.endCursor;
+    }
+    return { items, more: true };
+  }
+
+  /** One product's stock, size by size, at the main location. Null when the product is gone. */
+  async stock(productId: string): Promise<StockRow[] | null> {
+    const locationId = await this.mainLocation();
+    if (!locationId) throw new Error('The store has no location to keep stock at.');
+    const data: Json = await this.client.request(
+      `query AdminStock($id: ID!, $locationId: ID!) {
+        product(id: $id) {
+          variants(first: 100) {
+            nodes {
+              title sku inventoryPolicy
+              inventoryItem {
+                id tracked
+                inventoryLevel(locationId: $locationId) { quantities(names: ["available"]) { quantity } }
+              }
+            }
+          }
+        }
+      }`,
+      { id: productId, locationId },
+    );
+    if (!data.product) return null;
+    return (data.product.variants.nodes as Json[]).map((v) => ({
+      inventoryItemId: v.inventoryItem.id,
+      label: v.title === DEFAULT_OPTION.value ? '' : v.title,
+      sku: v.sku ?? '',
+      tracked: !!v.inventoryItem.tracked,
+      sellsWhenOut: v.inventoryPolicy === 'CONTINUE',
+      available: v.inventoryItem.inventoryLevel?.quantities?.[0]?.quantity ?? null,
+    }));
+  }
+
+  /** Sets stock at the main location. Shopify refuses if a number is no longer the one we saw. */
+  async setStock(changes: StockChange[]): Promise<{ ok: true } | { error: string }> {
+    const locationId = await this.mainLocation();
+    if (!locationId) return { error: 'The store has no location to keep stock at.' };
+    const errors = await this.sendQuantities(
+      changes.map((c) => ({ inventoryItemId: c.inventoryItemId, locationId, quantity: c.to, changeFromQuantity: c.from })),
+    );
+    if (errors.length === 0) return { ok: true };
+    const stale = errors.some((e) => /STALE|CHANGE_FROM/i.test(e.code ?? '') || /changeFromQuantity|no longer matches/i.test(e.message));
+    return { error: stale ? STALE_STOCK : firstError(errors)! };
+  }
+
+  /** Large stores can hit Shopify's per-second limit while paging: wait and try again. */
+  private async patiently(query: string, variables: Record<string, unknown>): Promise<Json> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.client.request(query, variables);
+      } catch (err) {
+        if (attempt >= 3 || !(err instanceof Error) || !/throttled/i.test(err.message)) throw err;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
   }
 
   /** The location whose stock the admin edits: the first one that fulfils online orders. */

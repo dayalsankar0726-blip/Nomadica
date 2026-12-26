@@ -42,6 +42,7 @@ const PRODUCT_CARD_FIELDS = `
   description
   handle
   createdAt
+  availableForSale
   productType
   productTypeConfig: metafield(namespace: "custom", key: "product_type_configuration") {
     ${METAOBJECT_REFERENCE}
@@ -343,7 +344,7 @@ export const STOREFRONT_QUERIES = {
   `,
 
   GET_COLLECTION_BY_HANDLE: `
-    query GetCollectionByHandle($handle: String!, $first: Int!, $after: String, $sortKey: ProductCollectionSortKeys, $reverse: Boolean) {
+    query GetCollectionByHandle($handle: String!, $first: Int!, $after: String, $sortKey: ProductCollectionSortKeys, $reverse: Boolean, $filters: [ProductFilter!]) {
       # Aliased so callers keep reading data.collectionByHandle (collectionByHandle is deprecated).
       collectionByHandle: collection(handle: $handle) {
         id
@@ -353,7 +354,7 @@ export const STOREFRONT_QUERIES = {
         image {
           url
         }
-        products(first: $first, after: $after, sortKey: $sortKey, reverse: $reverse) {
+        products(first: $first, after: $after, sortKey: $sortKey, reverse: $reverse, filters: $filters) {
           pageInfo {
             hasNextPage
             endCursor

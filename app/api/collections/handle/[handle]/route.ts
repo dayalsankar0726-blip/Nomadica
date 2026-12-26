@@ -5,6 +5,8 @@ import { getEnvironment } from '@/utils/env';
 import { sampleCollectionByHandle } from '@/lib/content/demo-catalog';
 import { NextResponse, NextRequest } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
+import { isSoldOut } from '@/lib/products/stock';
+import { IN_STOCK_FILTER, hidesSoldOut } from '@/lib/shopify/products';
 
 export async function GET(
   request: NextRequest,
@@ -13,6 +15,7 @@ export async function GET(
   const { handle } = await params;
   const { searchParams } = new URL(request.url);
   const first = parseInt(searchParams.get('first') || '20');
+  const hide = await hidesSoldOut();
 
   try {
     const env = getEnvironment();
@@ -20,7 +23,7 @@ export async function GET(
 
     if (env.shopUrl && storefrontToken) {
       const client = new ShopifyStorefrontClient(env.shopUrl, storefrontToken);
-      const data = await client.request(STOREFRONT_QUERIES.GET_COLLECTION_BY_HANDLE, { handle, first });
+      const data = await client.request(STOREFRONT_QUERIES.GET_COLLECTION_BY_HANDLE, { handle, first, ...(hide ? IN_STOCK_FILTER : {}) });
       return NextResponse.json(data);
     }
   } catch (error) {
@@ -38,5 +41,6 @@ export async function GET(
     return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
   }
 
-  return NextResponse.json({ collectionByHandle: collection });
+  const edges = collection.products.edges.filter((e) => !(hide && isSoldOut(e.node)));
+  return NextResponse.json({ collectionByHandle: { ...collection, products: { ...collection.products, edges } } });
 }

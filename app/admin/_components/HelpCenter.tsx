@@ -16,6 +16,8 @@ const GROUPS: { title: string; topics: Topic[] }[] = [
       { q: "How do I add a product?", a: <>Go to <A href="/admin/products/new">Products → New product</A>. Add at least one photo (the first is the cover), the name, price and description. On the <b>Sizes, colours &amp; stock</b> tab set the sizes and stock. Press <b>Save draft</b> to finish later, or <b>Publish</b> to put it on sale.</> },
       { q: "How do I put a product on sale?", a: <>Open the product and type a percentage in <b>Discount</b>. Customers see the old price crossed out. Empty the box to end the sale.</> },
       { q: "How do I hide a product without deleting it?", a: <>In <A href="/admin/products">Products</A>, click <b>⋯</b> on the row and choose <b>Hide from website</b>. Choose <b>Show on website</b> to bring it back.</> },
+      { q: "How do I update stock?", a: <>Go to <A href="/admin/inventory">Inventory</A>, press <b>Update stock</b> on the product, type the new numbers and press <b>Save stock</b>. The <b>Out of stock</b> filter lists everything that has run out.</> },
+      { q: "What happens on the website when a product runs out?", a: <>You choose at the top of <A href="/admin/inventory">Inventory</A>: show it faded with a <b>Sold out</b> label, or hide it until it’s back in stock.</> },
       { q: "Why can't I change sizes on some products?", a: <>Products from the print-on-demand app (Unitee) are linked to printing, so sizes, colours and SKUs are changed in Unitee. Price, photos, description and stock can still be changed here.</> },
     ],
   },

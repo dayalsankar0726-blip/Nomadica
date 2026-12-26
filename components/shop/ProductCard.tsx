@@ -12,6 +12,7 @@ import { sizeOptions, variantForSize, type VariantLike } from "@/lib/products/si
 import { useWishlist, savePendingWishlist } from "@/components/shop/useWishlist";
 import { LoginPromptModal } from "@/components/product-detail/LoginPromptModal";
 import { COLORS, FONTS, RADIUS } from "@/components/shop/tokens";
+import { SOLD_OUT_PHOTO, SoldOutLabel } from "@/components/shop/SoldOutLabel";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -35,6 +36,7 @@ interface ColorVariant {
   category?: string;
   createdAt?: string;
   allVariants?: any[];
+  soldOut?: boolean;
 }
 
 interface ProductCardProps {
@@ -61,6 +63,8 @@ interface ProductCardProps {
   selectedColors?: string[];
   products?: any[];
   representativeProduct?: any;
+  /** Every colour and size is sold out. */
+  soldOut?: boolean;
 }
 
 const variantNodes = (list?: any[]): VariantLike[] => (list ?? []).map((v) => (v && "node" in v ? v.node : v)).filter(Boolean);
@@ -82,6 +86,7 @@ export default function ProductCard({
   allVariants,
   selectedColors,
   representativeProduct,
+  soldOut = false,
 }: ProductCardProps) {
   const router = useRouter();
   const wishlist = useWishlist();
@@ -133,6 +138,8 @@ export default function ProductCard({
     effectiveVariants.find((v) => v.id === chosenId) ?? filterMatch ?? effectiveVariants.find((v) => v.id === id) ?? effectiveVariants[0] ?? null;
   const hasInteracted = chosenId !== null || !!filterMatch;
   const pick = (v: ColorVariant) => setChosenId(v.id);
+  // Before a colour is picked, the card stands for all of them: sold out only when they all are.
+  const showSoldOut = hasInteracted ? activeVariant?.soldOut ?? soldOut : soldOut;
 
   const baseDisplayName = displayName || name;
   const representativeId = representativeProduct?.id || id;
@@ -248,6 +255,7 @@ export default function ProductCard({
               objectFit: "cover",
               transform: hovered ? "scale(1.05)" : "scale(1)",
               transition: "transform 0.6s cubic-bezier(0.25, 1, 0.5, 1)",
+              ...(showSoldOut ? SOLD_OUT_PHOTO : {}),
             }}
           />
         ) : (
@@ -255,6 +263,8 @@ export default function ProductCard({
             Nomadica
           </div>
         )}
+
+        {showSoldOut && <SoldOutLabel />}
 
         {/* Badges: the store's own badge, and a distinct sale badge for a real discount */}
         <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start", zIndex: 2, pointerEvents: "none" }}>
@@ -366,7 +376,7 @@ export default function ProductCard({
             <button
               type="button"
               onClick={handleAddToCart}
-              disabled={addingToCart}
+              disabled={addingToCart || showSoldOut}
               className="shop-focus"
               style={{
                 width: "100%",
@@ -381,7 +391,8 @@ export default function ProductCard({
                 textTransform: "uppercase",
                 letterSpacing: "0.05em",
                 borderRadius: RADIUS.control,
-                cursor: addingToCart ? "wait" : "pointer",
+                cursor: showSoldOut ? "not-allowed" : addingToCart ? "wait" : "pointer",
+                opacity: showSoldOut ? 0.6 : 1,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -389,7 +400,7 @@ export default function ProductCard({
               }}
             >
               <ShoppingCart size={14} aria-hidden="true" />
-              {addingToCart ? "Adding…" : !onAddToCart && needsSize ? "Choose size" : "Add to cart"}
+              {showSoldOut ? "Sold out" : addingToCart ? "Adding…" : !onAddToCart && needsSize ? "Choose size" : "Add to cart"}
             </button>
           </div>
         )}

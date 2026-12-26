@@ -37,6 +37,8 @@ export interface ListingProduct {
   sizes: string[];
   colors: string[];
   variants: any;
+  /** Shopify's own answer for the whole product, when it sent one. */
+  availableForSale?: boolean;
 }
 
 const amount = (value: any): number | undefined => {
@@ -85,6 +87,7 @@ export function mapProductNode(node: any, extraCollections: string[] = []): List
     sizes: node?.sizes ?? sizeOption?.values ?? [],
     colors: node?.colors ?? [],
     variants: node?.variants,
+    availableForSale: node?.availableForSale,
   };
 }
 

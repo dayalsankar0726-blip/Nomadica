@@ -230,14 +230,10 @@ function WishlistContent() {
                 <li key={product.id} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                   <ProductCard
                     {...(product as React.ComponentProps<typeof ProductCard>)}
+                    soldOut={out}
                     showAddToCart={!out}
                     onAddToCart={() => setQuickView(product)}
                   />
-                  {out && (
-                    <p className="acct-muted" style={{ fontWeight: 600, color: "#92400E" }}>
-                      Sold out
-                    </p>
-                  )}
                   <BusyButton variant="outline" small busy={removing === product.id} busyLabel="Removing…" onClick={() => remove(product)} aria-label={`Remove ${product.name} from wishlist`}>
                     Remove
                   </BusyButton>

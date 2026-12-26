@@ -1,4 +1,5 @@
 // utils/productGroup.ts
+import { isSoldOut } from "@/lib/products/stock";
 
 export interface ColorVariant {
   id: string;
@@ -14,6 +15,8 @@ export interface ColorVariant {
   category?: string;
   createdAt?: string;
   allVariants?: any[];
+  /** Every size of this colour is sold out. */
+  soldOut?: boolean;
 }
 
 export interface GroupedProduct {
@@ -42,6 +45,8 @@ export interface GroupedProduct {
   sizes?: string[];
   colors?: string[];
   tags?: string[];
+  /** Every colour and size is sold out. */
+  soldOut?: boolean;
 }
 
 export const COLOR_HEX_MAP: Record<string, string> = {
@@ -348,7 +353,8 @@ export function groupProducts(products: any[], mockupLookup: Record<string, any>
       badge: product.badge,
       category: product.category,
       createdAt: product.createdAt,
-      allVariants: product.variants?.edges ? [...product.variants.edges] : []
+      allVariants: product.variants?.edges ? [...product.variants.edges] : [],
+      soldOut: isSoldOut(product)
     };
 
     const productSizes = Array.from(
@@ -415,11 +421,13 @@ export function groupProducts(products: any[], mockupLookup: Record<string, any>
         allVariants: product.variants?.edges ? [...product.variants.edges] : [],
         sizes: productSizes,
         colors: parsedColor.colorName !== "Original" ? [parsedColor.colorName] : [],
-        tags: [...rawTags]
+        tags: [...rawTags],
+        soldOut: variant.soldOut
       });
     } else {
       const existing = groups.get(groupKey)!;
       existing.products.push(product);
+      existing.soldOut = existing.soldOut && variant.soldOut;
 
       // Add variant only if not already present by ID or by same color
       const isDuplicate = existing.colorVariants.some(

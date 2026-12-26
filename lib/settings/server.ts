@@ -66,11 +66,15 @@ export async function getSiteSettingsForAdmin(): Promise<SiteSettings> {
   return getSiteSettings();
 }
 
-/** Saves already-validated settings. The caller checks the admin and expires SETTINGS_TAG. */
-export async function writeSiteSettings(settings: SiteSettings): Promise<void> {
+/**
+ * Changes the settings: `change` gets what is saved right now (never a cached copy or the
+ * fallback defaults) and returns what to save, so two screens can't undo each other's part.
+ * Throws when Shopify can't be read or refuses. The caller checks the admin and expires SETTINGS_TAG.
+ */
+export async function changeSiteSettings(change: (current: SiteSettings) => SiteSettings): Promise<void> {
   // Demo mode never writes to the real store, even when the Shopify keys are set.
   if (settingsInMemory() || (await isDemo())) {
-    g.__nomadicaDemoSettings = structuredClone(settings);
+    g.__nomadicaDemoSettings = structuredClone(change(g.__nomadicaDemoSettings ?? DEFAULT_SITE_SETTINGS));
     return;
   }
   const client = getAdminClient();
@@ -78,6 +82,8 @@ export async function writeSiteSettings(settings: SiteSettings): Promise<void> {
   const shop = await client.request<ReadResult>(READ, { namespace: SETTINGS_NAMESPACE, key: SETTINGS_KEY }, 'admin', { cache: 'no-store' });
   const ownerId = shop?.shop?.id;
   if (!ownerId) throw new Error('Could not find the Shopify store');
+  const raw = shop.shop?.metafield?.value;
+  const settings = change(raw ? mergeSiteSettings(JSON.parse(raw)) : DEFAULT_SITE_SETTINGS);
   const res = await client.request<{ metafieldsSet: { userErrors: { message: string }[] } }>(WRITE, {
     metafields: [{ ownerId, namespace: SETTINGS_NAMESPACE, key: SETTINGS_KEY, type: 'json', value: JSON.stringify(settings) }],
   });
