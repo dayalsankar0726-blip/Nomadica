@@ -1,5 +1,6 @@
 import "./globals.css";
 import { Metadata } from "next";
+import AnnouncementBar from "@/components/layout/AnnouncementBar";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import DemoBanner from "@/components/layout/DemoBanner";
@@ -62,6 +63,7 @@ export default async function RootLayout({
         <ClientLayout>
           <SiteChrome>
             <DemoBanner />
+            <AnnouncementBar />
             <Navbar menu={menus.header} />
           </SiteChrome>
           <main id="main" tabIndex={-1}>

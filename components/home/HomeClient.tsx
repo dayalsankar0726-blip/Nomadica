@@ -89,6 +89,7 @@ function mapProductNode(node: Json) {
     productTypeConfiguration: node.productTypeConfiguration,
     variants: node.variants,
     availableForSale: node.availableForSale,
+    detailsField: node.detailsField,
     images: node.images,
     handle: node.handle,
     createdAt: node.createdAt || "",
@@ -184,10 +185,10 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
       );
     });
 
-    // Same rules as the New Arrivals and Best Sellers pages: the store's own
-    // "new-arrivals" / "best-sellers" collection when it has one, else Shopify's sort.
+    // Same as the New Arrivals and Best Sellers pages: only the products the admin selected
+    // for them. Until some are selected the list is empty and its row hides.
     const listPromise = (kind: "new" | "best") =>
-      fetch(`/api/products?list=${kind}&first=24`)
+      fetch(`/api/products?list=${kind}&chosen=1&first=24`)
         .then((res) => {
           if (!res.ok) throw new Error(`${kind} list request failed: ${res.status}`);
           return res.json();
@@ -229,7 +230,8 @@ export default function HomeClient({ sections }: { sections: Section[] }) {
     // Each section shows its own number of these (see rowLimit).
     const arrivals = groupProducts(newList.items, mockups);
     const sellers = groupProducts(bestList.items, mockups);
-    setPickedSections(Object.fromEntries(picked.map((p) => [p.id, { products: groupProducts(p.raw, mockups), error: p.error }])));
+    // Each picked product keeps its own spot: colours of one design aren't merged into one card here.
+    setPickedSections(Object.fromEntries(picked.map((p) => [p.id, { products: p.raw.flatMap((x) => groupProducts([x], mockups)), error: p.error }])));
 
     setProductsError(!products.ok || !newList.ok || !bestList.ok);
     setNewArrivals(arrivals);

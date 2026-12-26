@@ -8,8 +8,8 @@ import { COLORS, FONTS, RADIUS } from "@/components/shop/tokens";
 
 /**
  * PIN code check. There is no courier serviceability lookup, so this only checks the PIN
- * format and shows the store's standard estimate from the saved shop rules. Cash on delivery is offered
- * at checkout for every Indian address.
+ * format and shows the store's standard estimate from the saved shop rules. Cash on delivery,
+ * when switched on in the dashboard, is offered at checkout for every Indian address.
  */
 export function DeliveryCheck() {
   const { policy } = useSiteSettings();
@@ -64,7 +64,7 @@ export function DeliveryCheck() {
               Delivery to {result.pin}: usually {estimate.total ?? `${policy.processingDays} + ${policy.deliveryDays} business days`} after you order.
             </li>
             <li style={{ color: COLORS.muted }}>{estimate.detail}</li>
-            <li>Cash on delivery available.</li>
+            {policy.cod && <li>Cash on delivery available.</li>}
             <li style={{ color: COLORS.muted }}>
               Free shipping on orders of {formatINR(policy.freeShippingThreshold)} or more; {formatINR(policy.shippingFee)} below that.
             </li>

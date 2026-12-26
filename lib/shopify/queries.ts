@@ -53,6 +53,9 @@ const PRODUCT_CARD_FIELDS = `
   badgeField: metafield(namespace: "custom", key: "badge") {
     value
   }
+  detailsField: metafield(namespace: "nomadica", key: "details") {
+    value
+  }
   tags
   options {
     name
@@ -92,6 +95,9 @@ const PRODUCT_CARD_FIELDS = `
           currencyCode
         }
         available: availableForSale
+        image {
+          url
+        }
       }
     }
   }
@@ -117,6 +123,9 @@ const PRODUCT_DETAIL_FIELDS = `
     ${METAOBJECT_REFERENCE}
   }
   badgeField: metafield(namespace: "custom", key: "badge") {
+    value
+  }
+  detailsField: metafield(namespace: "nomadica", key: "details") {
     value
   }
   materialsField: metafield(namespace: "custom", key: "materials") {
@@ -146,6 +155,16 @@ const PRODUCT_DETAIL_FIELDS = `
       }
     }
   }
+  media(first: 50) {
+    nodes {
+      ... on MediaImage {
+        id
+        image {
+          url
+        }
+      }
+    }
+  }
   variants(first: 100) {
     edges {
       node {
@@ -164,6 +183,9 @@ const PRODUCT_DETAIL_FIELDS = `
           currencyCode
         }
         available: availableForSale
+        image {
+          url
+        }
       }
     }
   }
@@ -237,6 +259,13 @@ export const STOREFRONT_QUERIES = {
               id
               title
               handle
+              collections(first: 1) {
+                edges {
+                  node {
+                    handle
+                  }
+                }
+              }
               productType
               productTypeConfig: metafield(namespace: "custom", key: "product_type_configuration") {
                 id
@@ -384,6 +413,9 @@ export const STOREFRONT_QUERIES = {
                   ... on ProductVariant {
                     id
                     title
+                    image {
+                      url
+                    }
                     product {
                       id
                       title
@@ -435,9 +467,19 @@ export const STOREFRONT_QUERIES = {
                 ... on ProductVariant {
                   id
                   title
+                  image {
+                    url
+                  }
                   product {
                     id
                     title
+                    collections(first: 1) {
+                      edges {
+                        node {
+                          handle
+                        }
+                      }
+                    }
                     images(first: 1) {
                       edges {
                         node {
@@ -505,6 +547,9 @@ export const STOREFRONT_QUERIES = {
                   ... on ProductVariant {
                     id
                     title
+                    image {
+                      url
+                    }
                     product {
                       id
                       title
@@ -552,6 +597,9 @@ export const STOREFRONT_QUERIES = {
                   ... on ProductVariant {
                     id
                     title
+                    image {
+                      url
+                    }
                     product {
                       id
                       title
@@ -599,6 +647,9 @@ export const STOREFRONT_QUERIES = {
                   ... on ProductVariant {
                     id
                     title
+                    image {
+                      url
+                    }
                     product {
                       id
                       title

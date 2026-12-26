@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/content/auth";
 import { Alert } from "@mui/material";
 import { collectionsBackend } from "@/lib/content/collections-backend";
+import { withoutShopLists } from "@/lib/content/shop-lists";
 import type { AdminCollectionSummary } from "@/lib/content/collections";
 import { CollectionList } from "../../_components/CollectionList";
 import { PageHeader } from "../../_components/PageHeader";
@@ -14,7 +15,8 @@ export default async function CollectionsPage({ searchParams }: { searchParams: 
   let items: AdminCollectionSummary[] | null = null;
   if (backend) {
     try {
-      items = await backend.list();
+      // Shop All, New Arrivals and Best Sellers have their own pages under Shop.
+      items = withoutShopLists(await backend.list());
     } catch (err) {
       console.error("Could not load collections from Shopify:", err);
     }

@@ -162,7 +162,8 @@ export function computeVariations(rawProduct: any, allEdges: any[], mockupLookup
       createdAt: rawProduct.createdAt || ""
     }];
   }
-  const vars = currentGroup.colorVariants.map(v => ({
+  // Colours inside a product are its own choices, not other products to switch to.
+  const vars = currentGroup.colorVariants.filter(v => !v.id.includes("#")).map(v => ({
     id: v.id,
     handle: v.handle,
     colorName: v.colorName,

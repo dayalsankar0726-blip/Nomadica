@@ -3,11 +3,11 @@ import { useRef, useState, useTransition } from "react";
 import { useEditorGuard } from "./useEditorGuard";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FREE_SHIPPING_TOKEN, rowLimit, NEW_SECTION_DATA, SECTION_INFO, TICKER_ICONS, parseSectionData, type SectionData, type SectionType } from "@/lib/content/sections";
-import { saveSection } from "../actions";
+import { FREE_SHIPPING_TOKEN, rowLimit, spotsFor, NEW_SECTION_DATA, SECTION_INFO, TICKER_ICONS, checkSection, type ProductLayout, type SectionData, type SectionType } from "@/lib/content/sections";
+import { deleteSection, saveSection } from "../actions";
 import { collectionInSlot, useCollectionOptions } from "./useCollectionOptions";
-import { LayoutChooser, ProductPicker } from "./ProductSectionFields";
-import { Alert, Box, Button, FormControlLabel, IconButton, List, ListItem, ListItemText, Paper, Snackbar, Stack, Switch, Tooltip, Typography } from "@mui/material";
+import { LayoutChooser, ProductPicker, SpotsChooser } from "./ProductSectionFields";
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, List, ListItem, ListItemText, Paper, Snackbar, Stack, Tooltip, Typography } from "@mui/material";
 import { ArrowDown, ArrowLeft, ArrowUp, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { ImageField, LinkField, Repeater, Row, SelectField, TextField, useImageUpload } from "./fields";
 
@@ -280,6 +280,9 @@ function CollectionsForm({ d, set }: { d: SectionData<"collections_grid">; set: 
 
 function ProductRowForm({ d, set, collectionOrder }: { d: SectionData<"product_row">; set: (d: SectionData<"product_row">) => void; collectionOrder: string[] }) {
   const collections = useCollectionOptions();
+  const picked = d.source === "picked";
+  const layout = d.layout ?? "scroll";
+  const spots = d.spots ?? spotsFor(layout, d.productIds?.length ?? 0);
   const usesSlot = d.source === "collection" && !d.collectionHandle;
   const slot = d.collectionSlot ?? 0;
   const inSlot = usesSlot ? collectionInSlot(collections, collectionOrder, slot) : undefined;
@@ -288,19 +291,18 @@ function ProductRowForm({ d, set, collectionOrder }: { d: SectionData<"product_r
   const missing = d.collectionHandle && collections.length > 0 && !chosen ? [{ value: d.collectionHandle, label: `${d.collectionHandle} (not found in Shopify)` }] : [];
   return (
     <>
-      <SelectField
-        label="Products to show"
-        value={d.source}
-        onChange={(source) => set({ ...d, source, productIds: d.productIds ?? [] })}
-        options={[
-          { value: "picked", label: "Products I pick" },
-          { value: "new", label: "New arrivals (fills itself: newest first)" },
-          { value: "best", label: "Best sellers (fills itself)" },
-          { value: "collection", label: "A collection from Shopify (fills itself)" },
-        ]}
-      />
-      {d.source === "picked" && <ProductPicker ids={d.productIds ?? []} onChange={(productIds) => set({ ...d, productIds })} />}
-      {d.source !== "picked" && (
+      {/* Older sections follow a Shop page or a collection until the admin chooses products here. */}
+      {!picked && (
+        <Alert severity="info" action={<Button size="small" color="inherit" sx={{ whiteSpace: "nowrap" }} onClick={() => set({ ...d, source: "picked", productIds: d.productIds ?? [], spots: spotsFor(layout, d.productIds?.length ?? 0) })}>Choose products</Button>}>
+          {d.source === "collection"
+            ? `This older section fills itself with products from ${chosen ? `“${chosen.title}”` : "a collection"}. Choose the products yourself to decide exactly what it shows.`
+            : `This section shows the products selected in Shop → ${d.source === "new" ? "New Arrivals" : "Best Sellers"}. Until some are selected there, it stays hidden on Home. You can also choose products just for this section.`}
+        </Alert>
+      )}
+      <LayoutChooser value={layout} onChange={(l) => set({ ...d, layout: l, ...(picked ? { spots: spotsFor(l, d.productIds?.length || d.spots || 0) } : {}) })} />
+      {picked && <SpotsChooser layout={layout} value={spots} onChange={(n) => set({ ...d, spots: n })} />}
+      {picked && <ProductPicker ids={d.productIds ?? []} spots={spots} onChange={(productIds) => set({ ...d, productIds })} />}
+      {!picked && (
         <SelectField
           label="How many products"
           value={String(rowLimit(d))}
@@ -309,11 +311,6 @@ function ProductRowForm({ d, set, collectionOrder }: { d: SectionData<"product_r
           help="The newest, best-selling or first products of the collection, up to this number."
         />
       )}
-      <LayoutChooser
-        value={d.layout ?? "scroll"}
-        onChange={(layout) => set({ ...d, layout })}
-        count={d.source === "picked" ? (d.productIds?.length ?? 0) : rowLimit(d)}
-      />
       {d.source === "collection" && (
         <SelectField
           label="Collection"
@@ -489,6 +486,10 @@ function startingData(type: SectionType, saved: unknown): SectionData {
   // Product rows saved before layouts existed are scroll rows: keep them that way, rather than
   // taking the new-section default (grid) and changing the website on the next save.
   if (type === "product_row" && Object.keys(row).length > 0 && !("layout" in row)) base.layout = "scroll";
+  // Hand-picked rows saved before spots existed: the size that fits what is already there.
+  if (type === "product_row" && row.source === "picked" && !row.spots) {
+    base.spots = spotsFor((row.layout ?? base.layout) as ProductLayout, Array.isArray(row.productIds) ? row.productIds.length : 0);
+  }
   return { ...base, ...row } as SectionData;
 }
 
@@ -501,22 +502,32 @@ export function SectionEditor({ id, type, initialData, initialActive, collection
   const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const info = SECTION_INFO[type];
-  const guard = useEditorGuard({ data, active });
+  const guard = useEditorGuard(data);
+  const [removing, setRemoving] = useState(false);
 
-  function save(e: React.FormEvent) {
-    e.preventDefault();
-    if (active) {
-      // Check before sending so staff see what's missing straight away.
-      const check = parseSectionData(type, data);
-      if (!check.ok) return setMessage({ kind: "err", text: check.error });
-    }
+  /** Save = on the website, complete. Draft = kept for later, off the website, may be unfinished. */
+  function save(onWebsite: boolean) {
+    // Check before sending so staff see what's missing straight away.
+    const check = checkSection(type, data, onWebsite);
+    if (!check.ok) return setMessage({ kind: "err", text: onWebsite ? `${check.error} Or save it as a draft and finish later.` : check.error });
     startTransition(() => guard.once(async () => {
-      const r = await saveSection(id, data, active);
+      const r = await saveSection(id, data, onWebsite);
       if (r.ok) {
-        guard.markSaved({ data, active });
+        guard.markSaved(data);
+        setActive(onWebsite);
         setMessage({ kind: "ok", text: r.message ?? "Saved." });
         router.refresh();
       } else setMessage({ kind: "err", text: r.error });
+    }));
+  }
+
+  function remove() {
+    startTransition(() => guard.once(async () => {
+      const r = await deleteSection(id);
+      setRemoving(false);
+      if (!r.ok) return setMessage({ kind: "err", text: r.error });
+      router.replace("/admin/home-page");
+      router.refresh();
     }));
   }
 
@@ -535,8 +546,8 @@ export function SectionEditor({ id, type, initialData, initialActive, collection
   };
 
   return (
-    <Box component="form" onSubmit={save} noValidate>
-      {/* Header bar: back, name, show/hide and Save, so the whole editor fits on one screen. */}
+    <Box component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); save(true); }} noValidate>
+      {/* Header bar: back, name, state and the three choices (remove, draft, save). */}
       <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: 2.5, display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
         <Tooltip title="Back to Home">
           <IconButton component={Link} href="/admin/home-page" aria-label="Back to Home sections" sx={{ border: "1px solid #EAE2D7", borderRadius: "12px" }}>
@@ -547,15 +558,19 @@ export function SectionEditor({ id, type, initialData, initialActive, collection
           <Typography component="h1" sx={{ fontWeight: 700, fontSize: 20, lineHeight: 1.3, fontFamily: "'Playfair Display', serif" }}>{info.label}</Typography>
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>{info.help}</Typography>
         </Box>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-          <FormControlLabel
-            sx={{ m: 0, "& .MuiFormControlLabel-label": { fontSize: 14, fontWeight: 600, color: active ? "#1F7A4D" : "text.secondary" } }}
-            control={<Switch checked={active} onChange={(e) => setActive(e.target.checked)} slotProps={{ input: { "aria-label": "Show this section on the website" } }} />}
-            label={active ? "Shown on website" : "Hidden"}
-          />
-          <Button type="submit" variant="contained" disabled={pending} sx={{ bgcolor: "#241A13", "&:hover": { bgcolor: "#3A2B20" }, px: 3 }}>
-            {pending ? "Saving…" : "Save"}
-          </Button>
+        <Chip size="small" label={active ? "On website" : "Draft"} sx={{ fontWeight: 600, bgcolor: active ? "#E6F4EC" : "#F1EFEC", color: active ? "#1F7A4D" : "#3F3530" }} />
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
+          <Button type="button" color="error" disabled={pending} onClick={() => setRemoving(true)}>Remove</Button>
+          <Tooltip title={active ? "Takes it off the website and keeps your work" : "Keeps your work without showing it"}>
+            <span><Button type="button" variant="outlined" disabled={pending} onClick={() => save(false)}>Save as draft</Button></span>
+          </Tooltip>
+          <Tooltip title="Saves and shows it on the website">
+            <span>
+              <Button type="submit" variant="contained" disabled={pending} sx={{ bgcolor: "#241A13", "&:hover": { bgcolor: "#3A2B20" }, px: 3 }}>
+                {pending ? "Saving…" : "Save"}
+              </Button>
+            </span>
+          </Tooltip>
         </Stack>
       </Paper>
 
@@ -564,6 +579,17 @@ export function SectionEditor({ id, type, initialData, initialActive, collection
           {forms[type] ?? <Typography color="text.secondary">This section has nothing to edit. You can show, hide or move it from the list.</Typography>}
         </Stack>
       </Paper>
+
+      <Dialog open={removing} onClose={() => setRemoving(false)}>
+        <DialogTitle>Remove this section?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>It is deleted from the Home page and can’t be brought back. To keep it for later, save it as a draft instead.</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRemoving(false)}>Keep it</Button>
+          <Button color="error" variant="contained" disabled={pending} onClick={remove}>Remove</Button>
+        </DialogActions>
+      </Dialog>
 
       <Snackbar open={!!message} autoHideDuration={message?.kind === "err" ? null : 5000} onClose={() => setMessage(null)} anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
         {message ? <Alert severity={message.kind === "ok" ? "success" : "error"} variant="filled" role="status" onClose={() => setMessage(null)}>{message.text}</Alert> : undefined}

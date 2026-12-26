@@ -25,6 +25,21 @@ const optionalHref = z.string().trim().max(500).refine((v) => v === '' || isSafe
 export const PRODUCT_LAYOUTS = ['scroll', 'grid', 'bento', 'spotlight'] as const;
 export type ProductLayout = (typeof PRODUCT_LAYOUTS)[number];
 export const MAX_PICKED = 24;
+/**
+ * How many products each layout can hold. The admin chooses one of these and must fill every
+ * spot before the section can go on the website.
+ */
+export const LAYOUT_SPOTS: Record<ProductLayout, number[]> = {
+  scroll: [4, 6, 8, 10, 12],
+  grid: [4, 8, 12],
+  bento: [5, 6, 9],
+  spotlight: [3, 4, 5],
+};
+/** The number of spots for a layout nearest to `wanted` (the next size up, else the largest). */
+export function spotsFor(layout: ProductLayout, wanted: number): number {
+  const sizes = LAYOUT_SPOTS[layout];
+  return sizes.find((n) => n >= wanted) ?? sizes[sizes.length - 1];
+}
 /** Products an automatic row shows when no number was chosen. */
 export const DEFAULT_ROW_LIMIT = 8;
 /** How many products an automatic row shows: the chosen number, else 8 (collections: 5, as before). */
@@ -118,6 +133,8 @@ export const SECTION_SCHEMAS = {
       productIds: z.array(z.string().trim().regex(/^gid:\/\/shopify\/Product\/\d{1,20}$/, 'Pick products from the list')).max(MAX_PICKED, `Pick up to ${MAX_PICKED} products`).optional(),
       /** How the products are laid out; missing (older rows) = scroll. */
       layout: z.enum(PRODUCT_LAYOUTS).optional(),
+      /** How many hand-picked products the section holds; missing in rows saved before this existed. */
+      spots: z.number().int().min(1).max(MAX_PICKED).optional(),
       /** How many products an automatic row shows; missing = 8. */
       limit: z.number().int().min(2).max(MAX_PICKED).optional(),
       background: z.enum(['sand', 'white', 'image']),
@@ -200,7 +217,7 @@ export const SECTION_INFO: Record<SectionType, { label: string; help: string; ed
   hero_slider: { label: 'Hero slideshow', help: 'Large slides at the top of the page.', editable: true },
   image_banner: { label: 'Image banner', help: 'One wide image with a link.', editable: true },
   image_grid: { label: 'Image grid', help: '2 to 4 images side by side, each with a link.', editable: true },
-  product_row: { label: 'Products', help: 'Products you pick, or new arrivals, best sellers or a collection, in one of 4 layouts.', editable: true },
+  product_row: { label: 'Products', help: 'Choose one of 4 models, then fill it with products.', editable: true },
   collections_grid: { label: 'Collections', help: 'The "Discover by Collections" cards: heading, background and which collections show.', editable: true },
   text_block: { label: 'Text', help: 'A heading, a paragraph and an optional button.', editable: true },
   video_row: { label: 'Videos', help: 'A row of YouTube videos.', editable: true },
@@ -222,7 +239,7 @@ export const NEW_SECTION_DATA: { [T in SectionType]: SectionData<T> } = {
       { image: '', alt: '', caption: '', href: '/shop' },
     ],
   },
-  product_row: { title: '', source: 'picked', collectionHandle: '', productIds: [], layout: 'grid', background: 'white', backgroundImage: '' },
+  product_row: { title: '', source: 'picked', collectionHandle: '', productIds: [], layout: 'grid', spots: 4, background: 'white', backgroundImage: '' },
   collections_grid: { title: '', backgroundImage: '', handles: [] },
   text_block: { heading: '', body: '', buttonText: '', buttonHref: '', align: 'center' },
   video_row: { title: '', videos: [{ url: '', title: '' }] },
@@ -241,6 +258,37 @@ export function parseSectionData(type: string, data: unknown):
   const result = SECTION_SCHEMAS[type as SectionType].safeParse(data);
   if (!result.success) return { ok: false, error: result.error.issues[0]?.message ?? 'Check the fields' };
   return { ok: true, type: type as SectionType, data: result.data };
+}
+
+/** Why a products section can't go on the website yet, or null when every spot is filled. */
+export function spotsProblem(type: string, data: unknown): string | null {
+  const d = data as { source?: string; spots?: number; productIds?: string[] };
+  if (type !== 'product_row' || d.source !== 'picked' || !d.spots) return null;
+  const missing = d.spots - (d.productIds?.length ?? 0);
+  if (missing === 0) return null;
+  const n = Math.abs(missing);
+  return missing > 0
+    ? `Select ${n} more product${n === 1 ? '' : 's'}: this section needs exactly ${d.spots}.`
+    : `Remove ${n} product${n === 1 ? '' : 's'}: this section needs exactly ${d.spots}.`;
+}
+
+/**
+ * What may be saved. On the website: complete and valid. As a draft: anything with the right
+ * shape, so unfinished work can be kept; it is checked again before it is ever shown.
+ */
+export function checkSection(type: string, data: unknown, onWebsite: boolean): ReturnType<typeof parseSectionData> {
+  const parsed = parseSectionData(type, data);
+  if (onWebsite) {
+    const problem = parsed.ok ? spotsProblem(type, parsed.data) : null;
+    return problem ? { ok: false, error: problem } : parsed;
+  }
+  if (parsed.ok || !(SECTION_TYPES as string[]).includes(type)) return parsed;
+  const template = NEW_SECTION_DATA[type as SectionType] as Record<string, unknown>;
+  if (!data || typeof data !== 'object' || JSON.stringify(data).length > 60_000) return parsed;
+  const draft = data as Record<string, unknown>;
+  const kind = (v: unknown) => (Array.isArray(v) ? 'list' : typeof v);
+  for (const key of Object.keys(template)) if (key in draft && kind(draft[key]) !== kind(template[key])) return parsed;
+  return { ok: true, type: type as SectionType, data: draft as SectionData };
 }
 
 /** Fills in {freeShipping} in highlight text with the given, already formatted, amount. */

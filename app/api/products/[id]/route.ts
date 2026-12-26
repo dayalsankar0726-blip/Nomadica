@@ -4,6 +4,7 @@ import { getEnvironment } from '@/utils/env';
 import { sampleProductById } from '@/lib/content/demo-catalog';
 import { NextResponse } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
+import { productVisibility } from '@/lib/shopify/visibility';
 
 export async function GET(
   request: Request,
@@ -25,6 +26,13 @@ export async function GET(
             description
             handle
             productType
+            collections(first: 1) {
+              edges {
+                node {
+                  handle
+                }
+              }
+            }
             images(first: 10) {
               edges {
                 node {
@@ -58,6 +66,9 @@ export async function GET(
         }
       `;
       const data = await client.request(query, { id });
+      if (data?.product && !(await productVisibility()).shown(data.product)) {
+        return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+      }
       return NextResponse.json(data);
     }
   } catch (error) {
@@ -71,7 +82,7 @@ export async function GET(
 
   // Sample product (in local development: the demo dashboard's shop, published ones only)
   const product = sampleProductById(id);
-  if (!product) {
+  if (!product || !(await productVisibility()).shown(product)) {
     return NextResponse.json({ error: 'Product not found' }, { status: 404 });
   }
 

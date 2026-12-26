@@ -198,6 +198,7 @@ export interface SampleVariantNode {
   price: { amount: string; currencyCode: string };
   compareAtPrice?: { amount: string; currencyCode: string } | null;
   available: boolean;
+  image?: { url: string } | null;
 }
 
 export interface SampleProductNode {
@@ -224,6 +225,8 @@ export interface SampleProductNode {
   tags?: string[];
   vendor?: string;
   options?: Array<{ name: string; values: string[] }>;
+  detailsField?: { value: string };
+  media?: { nodes: Array<{ id: string; image: { url: string } }> };
 }
 
 /** A sample collection in the Storefront API's shape. */

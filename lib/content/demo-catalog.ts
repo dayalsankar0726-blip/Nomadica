@@ -20,6 +20,7 @@ import {
 import { devSamplesEnabled } from '@/lib/devMocks';
 import type { ShopifyArticle } from '@/lib/shopify/journal';
 import type { AdminProductDetail } from './products';
+import { photoKey, type StoredDetails } from '@/lib/products/details';
 import type { AdminArticle } from './articles';
 import { summaryToText } from './articles';
 import { htmlToText } from './collections';
@@ -61,7 +62,16 @@ function toProductNode(p: AdminProductDetail, collections: Entry[]): SampleProdu
   const first = p.variants[0];
   const price = Number(first?.price ?? 0) || 0;
   const was = Number(first?.compareAtPrice || 0) || 0;
+  const colourPhoto = (colour?: string) => (colour ? p.images.find((img) => img.colour?.toLowerCase() === colour.toLowerCase())?.url : undefined);
+  const details: StoredDetails = {
+    colours: p.colours ?? [],
+    photos: Object.fromEntries(p.images.flatMap((img) => (img.id && img.colour ? [[photoKey(img.id), img.colour]] : []))),
+    ...(p.sizeChart !== undefined ? { sizeChart: p.sizeChart } : {}),
+    limited: p.limited ?? null,
+  };
   return {
+    detailsField: { value: JSON.stringify(details) },
+    media: { nodes: p.images.map((img) => ({ id: img.id ?? '', image: { url: img.url } })) },
     id: storefrontProductId(p.id),
     title: p.title,
     description: p.description,
@@ -95,6 +105,7 @@ function toProductNode(p: AdminProductDetail, collections: Entry[]): SampleProdu
             price: money(vPrice),
             compareAtPrice: vWas > vPrice ? money(vWas) : null,
             available: v.stock > 0,
+            image: colourPhoto(v.options[colourAt]) ? { url: colourPhoto(v.options[colourAt])! } : null,
           },
         };
       }),

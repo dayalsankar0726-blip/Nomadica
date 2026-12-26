@@ -1,25 +1,27 @@
 "use client";
 // Parts of the home page "Products" section editor:
 //  - LayoutChooser: the 4 ready-made layouts (scroll, grid, bento, spotlight) as picture cards;
-//  - ProductPicker: search the store, add products, put them in order, remove them.
-import { useEffect, useState, useTransition } from "react";
-import { Alert, Box, Button, Chip, IconButton, InputAdornment, Stack, TextField, Tooltip, Typography } from "@mui/material";
-import { ArrowDown, ArrowUp, Plus, Search, Trash2 } from "lucide-react";
-import { MAX_PICKED, type ProductLayout } from "@/lib/content/sections";
-import { pickedProducts, searchPickableProducts, type PickableProduct } from "../section-actions";
+//  - SpotsChooser: how many products the layout holds;
+//  - ProductPicker: tick products to fill every spot, put them in order, remove them.
+import { useEffect, useState } from "react";
+import { Alert, Box, Chip, IconButton, Stack, Tooltip, Typography } from "@mui/material";
+import { ArrowLeft, ArrowRight, Trash2 } from "lucide-react";
+import { LAYOUT_SPOTS, spotsProblem, type ProductLayout } from "@/lib/content/sections";
+import type { PickableProduct } from "@/lib/content/pickable";
+import { listPickableProducts } from "../section-actions";
+import { ProductChecklist } from "./ProductChecklist";
 
 const BROWN = "#6B4E37";
-const inr = (v: string) => (v && Number.isFinite(Number(v)) ? `₹${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "");
 
 // ---------------------------------------------------------------------------
 // Layouts
 // ---------------------------------------------------------------------------
 
 export const LAYOUT_INFO: Record<ProductLayout, { label: string; help: string; best: string }> = {
-  scroll: { label: "Horizontal scroll", help: "One row that customers swipe through.", best: "Best for 5 or more products" },
-  grid: { label: "Grid", help: "Even rows: 4 across on a computer, 2 on a phone.", best: "Best for 4, 8 or 12 products" },
-  bento: { label: "Bento grid", help: "One large product with smaller ones around it.", best: "Fits any number; 5 or 9 look best" },
-  spotlight: { label: "Spotlight", help: "One big featured product beside a short list.", best: "Best for 3 to 5 products" },
+  scroll: { label: "Horizontal scroll", help: "One row that customers swipe through.", best: "4 to 12 products" },
+  grid: { label: "Grid", help: "Even rows: 4 across on a computer, 2 on a phone.", best: "4, 8 or 12 products" },
+  bento: { label: "Bento grid", help: "One large product with smaller ones around it.", best: "5, 6 or 9 products" },
+  spotlight: { label: "Spotlight", help: "One big featured product beside a short list.", best: "3, 4 or 5 products" },
 };
 
 /** A small drawing of each layout: tiles inside a 120 × 68 box. */
@@ -40,12 +42,12 @@ function LayoutPicture({ layout, active }: { layout: ProductLayout; active: bool
   );
 }
 
-export function LayoutChooser({ value, onChange, count }: { value: ProductLayout; onChange: (v: ProductLayout) => void; count: number }) {
+export function LayoutChooser({ value, onChange }: { value: ProductLayout; onChange: (v: ProductLayout) => void }) {
   const layouts = Object.keys(LAYOUT_INFO) as ProductLayout[];
   return (
     <Box component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
-      <Typography component="legend" sx={{ fontWeight: 600, fontSize: 14, mb: 1 }}>Layout</Typography>
-      <Box role="radiogroup" aria-label="Layout" sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, 1fr)" } }}>
+      <Typography component="legend" sx={{ fontWeight: 600, fontSize: 14, mb: 1 }}>Model</Typography>
+      <Box role="radiogroup" aria-label="Model" sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, 1fr)" } }}>
         {layouts.map((l) => {
           const active = value === l;
           return (
@@ -71,9 +73,6 @@ export function LayoutChooser({ value, onChange, count }: { value: ProductLayout
           );
         })}
       </Box>
-      {value === "spotlight" && count > 5 && (
-        <Typography sx={{ fontSize: 13, color: "#8A5A00", mt: 1 }}>Spotlight shows the first 5 products only.</Typography>
-      )}
     </Box>
   );
 }
@@ -82,150 +81,103 @@ export function LayoutChooser({ value, onChange, count }: { value: ProductLayout
 // Picking products
 // ---------------------------------------------------------------------------
 
-function Thumb({ src }: { src: string | null }) {
+/** How many products the chosen model holds. Every spot must be filled before it goes live. */
+export function SpotsChooser({ layout, value, onChange }: { layout: ProductLayout; value: number; onChange: (n: number) => void }) {
   return (
-    <Box sx={{ width: 44, height: 56, flexShrink: 0, borderRadius: 1.5, overflow: "hidden", bgcolor: "#F3EFE9" }}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- admin thumbnails from Shopify's CDN or demo memory */}
-      {src && <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+    <Box component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+      <Typography component="legend" sx={{ fontWeight: 600, fontSize: 14, mb: 1 }}>How many products</Typography>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+        {LAYOUT_SPOTS[layout].map((n) => (
+          <Chip
+            key={n}
+            label={`${n} products`}
+            onClick={() => onChange(n)}
+            aria-pressed={value === n}
+            sx={{ fontWeight: 600, bgcolor: value === n ? "#241A13" : "#F4ECE2", color: value === n ? "#fff" : "text.primary", "&:hover": { bgcolor: value === n ? "#3A2B20" : "#EADCCB" } }}
+          />
+        ))}
+      </Box>
     </Box>
   );
 }
 
-export function ProductPicker({ ids, onChange }: { ids: string[]; onChange: (ids: string[]) => void }) {
-  // Names and photos of picked products, by id; null = deleted from the store.
-  const [known, setKnown] = useState<Record<string, PickableProduct | null>>({});
-  const [term, setTerm] = useState("");
-  const [results, setResults] = useState<PickableProduct[] | null>(null);
+/** The section's numbered spots, and below them every product to fill them with. */
+export function ProductPicker({ ids, spots, onChange }: { ids: string[]; spots: number; onChange: (ids: string[]) => void }) {
+  const [products, setProducts] = useState<PickableProduct[] | null>(null);
+  const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [searching, startSearch] = useTransition();
 
-  // Look up the products that were picked before this page opened.
-  const missing = ids.filter((id) => !(id in known));
-  const missingKey = missing.join(",");
   useEffect(() => {
-    if (!missingKey) return;
     let live = true;
-    pickedProducts(missingKey.split(",")).then((r) => {
-      if (!live) return;
-      if (!r.ok) return setError(r.error);
-      const ids = missingKey.split(",");
-      setKnown((k) => ({ ...k, ...Object.fromEntries(ids.map((id, i) => [id, r.products[i] ?? null])) }));
-    });
+    listPickableProducts()
+      .then((r) => {
+        if (!live) return;
+        if (r.ok) { setProducts(r.products); setMore(r.more); } else setError(r.error);
+      })
+      .catch(() => { if (live) setError("Couldn’t load the products. Reload the page to try again."); });
     return () => { live = false; };
-  }, [missingKey]);
+  }, []);
 
-  const search = (t: string) =>
-    startSearch(async () => {
-      setError(null);
-      const r = await searchPickableProducts(t);
-      if (r.ok) setResults(r.products);
-      else setError(r.error);
-    });
-
-  // Show the newest products straight away, so there is something to pick from.
-  useEffect(() => { search(""); }, []);
-
-  const add = (p: PickableProduct) => {
-    if (ids.includes(p.id) || ids.length >= MAX_PICKED) return;
-    setKnown((k) => ({ ...k, [p.id]: p }));
-    onChange([...ids, p.id]);
-  };
   const move = (i: number, by: number) => {
     const next = [...ids];
     [next[i], next[i + by]] = [next[i + by], next[i]];
     onChange(next);
   };
+  const problem = spotsProblem("product_row", { source: "picked", spots, productIds: ids });
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2.5}>
       <Box>
-        <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
-          Picked products <Box component="span" sx={{ color: "text.secondary", fontWeight: 400 }}>({ids.length} of up to {MAX_PICKED})</Box>
-        </Typography>
-        <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1 }}>Shown in this order. The first one is the large tile in Bento and Spotlight.</Typography>
-        {ids.length === 0 ? (
-          <Box sx={{ p: 2, border: "1px dashed #CDBBA7", borderRadius: 2.5, color: "text.secondary", fontSize: 14 }}>
-            No products yet. Find them below and press Add.
-          </Box>
-        ) : (
-          <Stack component="ol" spacing={1} sx={{ listStyle: "none", p: 0, m: 0 }}>
-            {ids.map((id, i) => {
-              const p = known[id];
-              const name = p ? p.title : id in known ? "Product no longer in the store" : "Loading…";
-              return (
-                <Stack component="li" key={id} direction="row" spacing={1.25} sx={{ alignItems: "center", p: 1, border: "1px solid #EFE7DD", borderRadius: 2.5, bgcolor: "#fff" }}>
-                  <Typography sx={{ width: 20, textAlign: "center", color: "text.secondary", fontWeight: 600, fontSize: 13 }}>{i + 1}</Typography>
-                  <Thumb src={p?.imageUrl ?? null} />
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontWeight: 600, fontSize: 14, overflowWrap: "anywhere" }}>{name}</Typography>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                      {p?.price && <Typography sx={{ fontSize: 13, color: "text.secondary" }}>{inr(p.price)}</Typography>}
-                      {p && !p.live && <Chip size="small" label="Hidden: not on the website" sx={{ height: 20, fontSize: 11, bgcolor: "#FFF4E0", color: "#8A5A00" }} />}
-                      {id in known && !p && <Chip size="small" label="Will be skipped" sx={{ height: 20, fontSize: 11, bgcolor: "#FDECEA", color: "#B3261E" }} />}
-                    </Stack>
-                  </Box>
-                  <Tooltip title="Move up"><span><IconButton aria-label={`Move ${name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={18} /></IconButton></span></Tooltip>
-                  <Tooltip title="Move down"><span><IconButton aria-label={`Move ${name} down`} disabled={i === ids.length - 1} onClick={() => move(i, 1)}><ArrowDown size={18} /></IconButton></span></Tooltip>
-                  <Tooltip title="Remove"><IconButton aria-label={`Remove ${name}`} onClick={() => onChange(ids.filter((x) => x !== id))} sx={{ color: "#B3261E" }}><Trash2 size={18} /></IconButton></Tooltip>
-                </Stack>
-              );
-            })}
-          </Stack>
-        )}
-      </Box>
-
-      {/* Not a <form>: this sits inside the section editor's form. Enter searches instead of saving. */}
-      <Box role="search">
-        <Typography component="label" htmlFor="pick-search" sx={{ display: "block", fontWeight: 600, fontSize: 14, mb: 0.75 }}>Find products to add</Typography>
-        <Stack direction="row" spacing={1}>
-          <TextField
-            id="pick-search"
-            fullWidth
-            size="small"
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); search(term); } }}
-            placeholder="Type a product name"
-            slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search size={16} aria-hidden="true" /></InputAdornment> } }}
-          />
-          <Button type="button" variant="outlined" onClick={() => search(term)} disabled={searching} sx={{ flexShrink: 0 }}>{searching ? "Searching…" : "Search"}</Button>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 0.5 }}>
+          <Typography sx={{ fontWeight: 600, fontSize: 14 }}>Products in this section</Typography>
+          <Chip size="small" label={`${ids.length} of ${spots}`} sx={{ fontWeight: 700, bgcolor: problem ? "#FDF1DC" : "#E6F4EC", color: problem ? "#8A5A00" : "#1F7A4D" }} />
         </Stack>
+        <Typography role="status" sx={{ fontSize: 13, color: problem ? "#8A5A00" : "text.secondary", mb: 1.25 }}>
+          {problem ?? "Every spot is filled. The first product is the large one in Bento and Spotlight."}
+        </Typography>
+        <Box component="ol" sx={{ listStyle: "none", p: 0, m: 0, display: "grid", gap: 1.25, gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))" }}>
+          {Array.from({ length: Math.max(spots, ids.length) }, (_, i) => {
+            const id = ids[i];
+            if (!id) {
+              return (
+                <Box component="li" key={`empty-${i}`} sx={{ border: "2px dashed #D9CBBB", borderRadius: 2.5, minHeight: 196, display: "grid", placeItems: "center", color: "text.secondary", fontSize: 13, textAlign: "center", p: 1 }}>
+                  <span><b>{i + 1}</b><br />Empty spot</span>
+                </Box>
+              );
+            }
+            const p = products?.find((x) => x.id === id);
+            const name = p?.title ?? (products ? "Product not found" : "Loading…");
+            return (
+              <Box component="li" key={id} sx={{ border: "1px solid", borderColor: i >= spots ? "#B3261E" : "#EFE7DD", borderRadius: 2.5, p: 1, bgcolor: "#fff", minWidth: 0 }}>
+                <Box sx={{ position: "relative", width: "100%", aspectRatio: "1", borderRadius: 2, overflow: "hidden", bgcolor: "#F3EFE9" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- thumbnails from Shopify's CDN or demo memory */}
+                  {p?.imageUrl && <img src={p.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+                  <Box sx={{ position: "absolute", top: 6, left: 6, minWidth: 22, height: 22, borderRadius: 999, bgcolor: "#241A13", color: "#fff", fontSize: 12, fontWeight: 700, display: "grid", placeItems: "center" }}>{i + 1}</Box>
+                </Box>
+                <Typography sx={{ fontWeight: 600, fontSize: 13, mt: 0.75, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={name}>{name}</Typography>
+                {products && !p?.live && <Typography sx={{ fontSize: 11.5, color: "#B3261E" }}>{p ? "Hidden: replace it" : "Remove it"}</Typography>}
+                <Stack direction="row" sx={{ justifyContent: "space-between", mx: -0.5 }}>
+                  <Tooltip title="Move earlier"><span><IconButton size="small" aria-label={`Move ${name} earlier`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowLeft size={16} /></IconButton></span></Tooltip>
+                  <Tooltip title="Move later"><span><IconButton size="small" aria-label={`Move ${name} later`} disabled={i === ids.length - 1} onClick={() => move(i, 1)}><ArrowRight size={16} /></IconButton></span></Tooltip>
+                  <Tooltip title="Remove"><IconButton size="small" aria-label={`Remove ${name}`} onClick={() => onChange(ids.filter((x) => x !== id))} sx={{ color: "#B3261E" }}><Trash2 size={16} /></IconButton></Tooltip>
+                </Stack>
+              </Box>
+            );
+          })}
+        </Box>
       </Box>
 
-      {error && <Alert severity="error">{error}</Alert>}
-      {results && (
-        results.length === 0 ? (
-          <Typography sx={{ fontSize: 14, color: "text.secondary" }}>No products match “{term}”.</Typography>
-        ) : (
-          <Stack component="ul" spacing={0.75} aria-label="Search results" sx={{ listStyle: "none", p: 0, m: 0, maxHeight: 360, overflowY: "auto" }}>
-            {results.map((p) => {
-              const picked = ids.includes(p.id);
-              return (
-                <Stack component="li" key={p.id} direction="row" spacing={1.25} sx={{ alignItems: "center", p: 0.75, borderRadius: 2, "&:hover": { bgcolor: "#FAF6F1" } }}>
-                  <Thumb src={p.imageUrl} />
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontSize: 14, fontWeight: 600, overflowWrap: "anywhere" }}>{p.title}</Typography>
-                    <Typography sx={{ fontSize: 12.5, color: "text.secondary" }}>
-                      {inr(p.price)}{!p.live && " · hidden on the website"}
-                    </Typography>
-                  </Box>
-                  <Button
-                    size="small"
-                    variant={picked ? "text" : "outlined"}
-                    disabled={picked || ids.length >= MAX_PICKED}
-                    startIcon={picked ? undefined : <Plus size={16} aria-hidden="true" />}
-                    onClick={() => add(p)}
-                    aria-label={picked ? `${p.title} is added` : `Add ${p.title}`}
-                    sx={{ flexShrink: 0 }}
-                  >
-                    {picked ? "Added" : "Add"}
-                  </Button>
-                </Stack>
-              );
-            })}
-          </Stack>
-        )
-      )}
+      <Box>
+        <Typography sx={{ fontWeight: 600, fontSize: 14, mb: 1 }}>All products</Typography>
+        {error ? <Alert severity="error">{error}</Alert>
+          : !products ? <Typography sx={{ fontSize: 14, color: "text.secondary" }}>Loading products…</Typography>
+          : (
+            <>
+              {more && <Alert severity="warning" sx={{ mb: 1.5 }}>Only the first 500 products are listed here.</Alert>}
+              <ProductChecklist products={products} selected={ids} onChange={onChange} max={spots} maxHeight={440} />
+            </>
+          )}
+      </Box>
     </Stack>
   );
 }

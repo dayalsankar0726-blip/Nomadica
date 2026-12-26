@@ -5,6 +5,7 @@ import { getEnvironment } from '@/utils/env';
 import { sampleProductNodes } from '@/lib/content/demo-catalog';
 import { NextResponse, NextRequest } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
+import { productVisibility } from '@/lib/shopify/visibility';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -18,7 +19,9 @@ export async function GET(request: NextRequest) {
     if (env.shopUrl && storefrontToken) {
       const client = new ShopifyStorefrontClient(env.shopUrl, storefrontToken);
       const data = await client.request(STOREFRONT_QUERIES.SEARCH_PRODUCTS, { query, first });
-      return NextResponse.json(data);
+      const { shown } = await productVisibility();
+      const edges = ((data?.search?.edges ?? []) as { node: unknown }[]).filter((e) => shown(e.node));
+      return NextResponse.json({ search: { edges } });
     }
   } catch (error) {
     console.error(`Failed to fetch live search for ${query}, falling back to mock:`, error);
@@ -31,7 +34,8 @@ export async function GET(request: NextRequest) {
 
   // Fallback to mock search
   // The same sample shop as every other page (the demo dashboard's, in development).
-  const all = sampleProductNodes();
+  const { shown } = await productVisibility();
+  const all = sampleProductNodes().filter(shown);
   const q = query.toLowerCase();
   const filtered = q.length > 0
     ? all.filter(p =>

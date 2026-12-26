@@ -1,5 +1,6 @@
 // utils/productGroup.ts
 import { isSoldOut } from "@/lib/products/stock";
+import { detailsOf, limitedFor, ownColours } from "@/lib/products/details";
 
 export interface ColorVariant {
   id: string;
@@ -17,6 +18,12 @@ export interface ColorVariant {
   allVariants?: any[];
   /** Every size of this colour is sold out. */
   soldOut?: boolean;
+  /** The Shopify product, when several colours belong to one product (`id` is then unique per colour). */
+  productId?: string;
+  /** Set when this colour is a choice inside the product, not a product of its own. */
+  ownColour?: string;
+  /** "Only 3 left", typed in the dashboard. */
+  limited?: number | null;
 }
 
 export interface GroupedProduct {
@@ -74,7 +81,7 @@ export const COLOR_HEX_MAP: Record<string, string> = {
 };
 
 /** Plain colour names used when a colour only has a code like "#D4C5B0". */
-const NAMED_SWATCHES: Record<string, string> = {
+export const NAMED_SWATCHES: Record<string, string> = {
   ...Object.fromEntries(Object.entries(COLOR_HEX_MAP).filter(([name]) => name !== "Original")),
   Sand: "#D4C5B0",
   Charcoal: "#4A4A4A",
@@ -319,6 +326,10 @@ export function resolveProductTypeConfiguration(
   return null;
 }
 
+const sameColour = (a: { colorName: string; colorHex: string }, b: { colorName: string; colorHex: string }) =>
+  (!!a.colorHex && !!b.colorHex && a.colorHex.toLowerCase() === b.colorHex.toLowerCase()) ||
+  (!!a.colorName && a.colorName !== "Original" && a.colorName.toLowerCase() === b.colorName?.toLowerCase());
+
 export function groupProducts(products: any[], mockupLookup: Record<string, any> = {}): GroupedProduct[] {
   const groups = new Map<string, GroupedProduct>();
 
@@ -328,11 +339,21 @@ export function groupProducts(products: any[], mockupLookup: Record<string, any>
     const name = (product.name || product.title || "").trim();
     const parsedColor = parseProduct(product);
 
+    // A product with colours of its own is a complete design: it keeps its own card, name and
+    // photos. Only single-colour products are combined by type into one card with swatches.
+    const own = ownColours(product);
+
     // Resolve the Product Type Configuration metaobject
-    const metaConfig = resolveProductTypeConfiguration(product, mockupLookup);
+    let metaConfig = own.length > 1 ? null : resolveProductTypeConfiguration(product, mockupLookup);
 
     // Source of Truth Grouping Key: Stable metaobject ID/GID if referenced; fallback to product.id
-    const groupKey = metaConfig?.id || product.id;
+    let groupKey = metaConfig?.id || product.id;
+    // Another product of this type already has this colour: it's a different design, so it gets
+    // its own card instead of disappearing behind the first one.
+    if (groups.get(groupKey)?.colorVariants.some((v) => v.id !== product.id && sameColour(v, parsedColor))) {
+      metaConfig = null;
+      groupKey = product.id;
+    }
 
     // Display Name: Metaobject Display Name -> Metaobject Entry Name -> Product title
     const displayName = metaConfig?.displayName || metaConfig?.entryName || name;
@@ -356,6 +377,25 @@ export function groupProducts(products: any[], mockupLookup: Record<string, any>
       allVariants: product.variants?.edges ? [...product.variants.edges] : [],
       soldOut: isSoldOut(product)
     };
+
+    // One entry (and one swatch) per colour.
+    const details = detailsOf(product);
+    const entries: ColorVariant[] = own.length < 2
+      ? [{ ...variant, limited: limitedFor(details, own[0]?.name) }]
+      : own.map((c, i) => ({
+          ...variant,
+          id: i === 0 ? product.id : `${product.id}#${c.name}`,
+          productId: product.id,
+          ownColour: c.name,
+          colorName: c.name,
+          colorHex: c.hex,
+          image: c.image || variant.image,
+          hoverImage: c.image || variant.hoverImage,
+          price: parseFloat(c.variants[0]?.node?.price?.amount ?? "") || variant.price,
+          allVariants: c.variants,
+          soldOut: !c.available,
+          limited: limitedFor(details, c.name),
+        }));
 
     const productSizes = Array.from(
       new Set([
@@ -407,7 +447,7 @@ export function groupProducts(products: any[], mockupLookup: Record<string, any>
         category: product.category || "Tops",
         productType: metaobjectName || product.productType || "Tops",
         handle: product.handle,
-        colorVariants: [variant],
+        colorVariants: entries,
         products: [product],
         representativeProduct: product,
         createdAt: product.createdAt,
@@ -429,18 +469,8 @@ export function groupProducts(products: any[], mockupLookup: Record<string, any>
       existing.products.push(product);
       existing.soldOut = existing.soldOut && variant.soldOut;
 
-      // Add variant only if not already present by ID or by same color
-      const isDuplicate = existing.colorVariants.some(
-        (v) =>
-          v.id === variant.id ||
-          (v.colorHex && variant.colorHex && v.colorHex.toLowerCase() === variant.colorHex.toLowerCase()) ||
-          (v.colorName &&
-            variant.colorName &&
-            v.colorName.toLowerCase() === variant.colorName.toLowerCase() &&
-            v.colorName !== "Original")
-      );
-      if (!isDuplicate) {
-        existing.colorVariants.push(variant);
+      if (!existing.colorVariants.some((v) => v.id === variant.id)) {
+        existing.colorVariants.push(...entries);
       }
 
       // Merge unique colors

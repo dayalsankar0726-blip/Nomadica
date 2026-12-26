@@ -1,13 +1,14 @@
-import { listHandles } from '@/lib/content/shop-lists';
+import { listHandles, type ShopListKind } from '@/lib/content/shop-lists';
 import { ShopifyStorefrontClient } from './client';
 import { STOREFRONT_QUERIES } from './queries';
 import type { SampleProductNode } from '@/utils/mockData';
 import {
-  sampleCollectionByHandle, sampleProductByHandle, sampleProductById, sampleProductNodes,
+  demoCatalogActive, sampleCollectionByHandle, sampleProductByHandle, sampleProductById, sampleProductNodes,
 } from '@/lib/content/demo-catalog';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 import { isSoldOut } from '@/lib/products/stock';
 import { getSiteSettings } from '@/lib/settings/server';
+import { productVisibility } from './visibility';
 import { getEnvironment } from '@/utils/env';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -63,7 +64,7 @@ export async function getProductByHandle(handle: string) {
   try {
     const data: any = await request(STOREFRONT_QUERIES.GET_PRODUCT_BY_HANDLE, { handle });
     if (data?.productByHandle) {
-      return data.productByHandle;
+      return (await productVisibility()).shown(data.productByHandle) ? data.productByHandle : null;
     }
   } catch (error) {
     console.error(`Failed to fetch live product handle ${handle}:`, error);
@@ -71,7 +72,8 @@ export async function getProductByHandle(handle: string) {
 
   // Sample products: local development (the demo dashboard's shop) or the demo preview.
   if (!catalogSamplesAllowed()) return null;
-  return sampleProductByHandle(handle);
+  const sample = sampleProductByHandle(handle);
+  return sample && (await productVisibility()).shown(sample) ? sample : null;
 }
 
 /** The handle for a product ID (old /shop/product-details?id= links), or null. */
@@ -92,8 +94,8 @@ export async function getProductHandleById(id: string): Promise<string | null> {
  * Sample mode uses other products of the same type or category.
  */
 export async function getProductRecommendations(productId: string, limit = 8): Promise<any[]> {
-  const hide = await hidesSoldOut();
-  const shown = (list: any[]) => (hide ? list.filter((p) => !isSoldOut(p)) : list).slice(0, limit);
+  const [hide, visibility] = await Promise.all([hidesSoldOut(), productVisibility()]);
+  const shown = (list: any[]) => list.filter((p) => visibility.shown(p) && !(hide && isSoldOut(p))).slice(0, limit);
   try {
     const data: any = await request(STOREFRONT_QUERIES.GET_PRODUCT_RECOMMENDATIONS, { productId });
     if (Array.isArray(data?.productRecommendations)) {
@@ -147,7 +149,7 @@ export async function getCollectionByHandle(
 // Listings (shop, collections, new arrivals, best sellers, search)
 // ---------------------------------------------------------------------------
 
-export type ListingKind = 'new' | 'best';
+export type ListingKind = Exclude<ShopListKind, 'all'>;
 
 export interface ProductPageRequest {
   first: number;
@@ -159,8 +161,10 @@ export interface ProductPageRequest {
   query?: string;
   /** Collection handle. */
   collection?: string;
-  /** New arrivals / best sellers: a store collection when one exists, else Shopify's own sort. */
+  /** New arrivals / best sellers: the products chosen in the dashboard, else Shopify's own sort. */
   list?: ListingKind;
+  /** With `list`: only the chosen products, empty when none were chosen (the Shop pages). */
+  chosenOnly?: boolean;
 }
 
 export interface ProductPage {
@@ -173,6 +177,11 @@ export interface ProductPage {
 
 const PRODUCT_SORT_KEYS = new Set(['TITLE', 'PRODUCT_TYPE', 'VENDOR', 'UPDATED_AT', 'CREATED_AT', 'BEST_SELLING', 'PRICE', 'ID', 'RELEVANCE']);
 const COLLECTION_SORT_KEYS = new Set(['TITLE', 'PRICE', 'BEST_SELLING', 'CREATED', 'ID', 'MANUAL', 'COLLECTION_DEFAULT', 'RELEVANCE']);
+
+const EMPTY_PAGE = (): ProductPage => ({ products: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } });
+
+/** Collection sort keys have other names than catalogue ones. */
+const asCollectionSort = (key?: string) => (key === 'CREATED_AT' ? 'CREATED' : key);
 
 function collectionPage(collection: any): ProductPage {
   return {
@@ -192,14 +201,17 @@ function collectionPage(collection: any): ProductPage {
 export async function fetchProductPage(req: ProductPageRequest): Promise<ProductPage> {
   const first = Math.min(Math.max(Math.floor(req.first) || 24, 1), 100);
   const client = storefront();
-  const hide = await hidesSoldOut();
+  const [hide, visibility] = await Promise.all([hidesSoldOut(), productVisibility()]);
+  // The plain list is the Shop All page: the chosen products, once there is a choice.
+  const shopAll = visibility.hiding && !req.collection && !req.list && !req.query;
 
   if (client) {
     // A named collection (or the store's "new arrivals" / "best sellers" collection).
-    const handles = req.collection ? [req.collection] : req.list ? listHandles(req.list) : [];
+    const handles = req.collection ? [req.collection] : req.list ? listHandles(req.list) : shopAll ? listHandles('all') : [];
+    const wantedSort = asCollectionSort(req.sortKey);
     for (const handle of handles) {
-      const sortKey = req.sortKey && COLLECTION_SORT_KEYS.has(req.sortKey)
-        ? req.sortKey
+      const sortKey = wantedSort && COLLECTION_SORT_KEYS.has(wantedSort)
+        ? wantedSort
         : req.list === 'best' ? 'BEST_SELLING' : req.list === 'new' ? 'CREATED' : undefined;
       const reverse = req.sortKey ? req.reverse : req.list === 'new' ? true : undefined;
       const data: any = await request(STOREFRONT_QUERIES.GET_COLLECTION_BY_HANDLE, {
@@ -212,9 +224,8 @@ export async function fetchProductPage(req: ProductPageRequest): Promise<Product
       });
       if (data?.collectionByHandle) return collectionPage(data.collectionByHandle);
     }
-    if (req.collection) {
-      return { products: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } }, collection: null };
-    }
+    if (req.collection) return { ...EMPTY_PAGE(), collection: null };
+    if (req.list && req.chosenOnly) return EMPTY_PAGE();
 
     // The catalogue, optionally searched; new/best fall back to Shopify's own sort.
     const sortKey = req.sortKey && PRODUCT_SORT_KEYS.has(req.sortKey)
@@ -222,34 +233,46 @@ export async function fetchProductPage(req: ProductPageRequest): Promise<Product
       : req.list === 'best' ? 'BEST_SELLING' : req.list === 'new' ? 'CREATED_AT' : req.query ? 'RELEVANCE' : undefined;
     const reverse = req.sortKey ? req.reverse : req.list === 'new' ? true : undefined;
     const query = [req.query && hide ? `(${req.query})` : req.query, hide ? 'available_for_sale:true' : ''].filter(Boolean).join(' AND ');
-    const data: any = await request(STOREFRONT_QUERIES.GET_PRODUCTS, {
-      first,
-      ...(req.after ? { after: req.after } : {}),
-      ...(sortKey ? { sortKey } : {}),
-      ...(reverse !== undefined ? { reverse } : {}),
-      ...(query ? { query } : {}),
-    });
-    return {
-      products: data?.products ?? { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },
-      source: req.list ? 'sorted' : undefined,
-    };
+    let after = req.after;
+    let products = EMPTY_PAGE().products;
+    // Hidden products are taken out after loading, so read on (a little) when a page ends up empty.
+    for (let tries = 0; tries < 4; tries++) {
+      const data: any = await request(STOREFRONT_QUERIES.GET_PRODUCTS, {
+        first,
+        ...(after ? { after } : {}),
+        ...(sortKey ? { sortKey } : {}),
+        ...(reverse !== undefined ? { reverse } : {}),
+        ...(query ? { query } : {}),
+      });
+      if (!data?.products) break;
+      products = { ...data.products, edges: data.products.edges.filter((e: { node: unknown }) => visibility.shown(e.node)) };
+      if (products.edges.length > 0 || !products.pageInfo?.hasNextPage) break;
+      after = products.pageInfo.endCursor;
+    }
+    return { products, source: req.list ? 'sorted' : undefined };
   }
 
   if (!catalogSamplesAllowed()) throw new Error('Store is not configured');
-  return mockProductPage(req, first, hide);
+  return mockProductPage(req, first, hide, visibility.shown, shopAll);
 }
 
 /**
  * Sample-mode listing with the same paging contract (cursor = offset). In local development
  * the products are the demo dashboard's shop (lib/content/demo-catalog.ts).
  */
-function mockProductPage(req: ProductPageRequest, first: number, hide: boolean): ProductPage {
-  let items: SampleProductNode[] = sampleProductNodes().filter((p) => !hide || !isSoldOut(p));
+function mockProductPage(req: ProductPageRequest, first: number, hide: boolean, shown: (p: unknown) => boolean, shopAll: boolean): ProductPage {
+  let items: SampleProductNode[] = sampleProductNodes().filter((p) => shown(p) && (!hide || !isSoldOut(p)));
   let collection: ProductPage['collection'];
   // Like the live store: a "new arrivals" / "best sellers" collection takes over the list.
   const listSample = !req.collection && req.list
     ? listHandles(req.list).map((h) => sampleCollectionByHandle(h)).find(Boolean) ?? null
     : null;
+  // Only the demo dashboard can choose products; the fixed samples keep the sorted list.
+  if (req.list && req.chosenOnly && !listSample && demoCatalogActive()) return EMPTY_PAGE();
+  if (shopAll) {
+    const chosen = new Set(listHandles('all').flatMap((h) => sampleCollectionByHandle(h)?.products.edges.map((e) => e.node.id) ?? []));
+    items = items.filter((p) => chosen.has(p.id));
+  }
   if (listSample) {
     const ids = new Set(listSample.products.edges.map((e) => e.node.id));
     const order = listSample.products.edges.map((e) => e.node.id);
@@ -390,13 +413,17 @@ export async function getProductTypeMockups() {
 export async function getAllStorefrontProducts(first: number = 50) {
   try {
     const data: any = await request(STOREFRONT_QUERIES.GET_PRODUCTS, { first });
-    if (data?.products?.edges) return data.products.edges;
+    if (data?.products?.edges) {
+      const { shown } = await productVisibility();
+      return data.products.edges.filter((e: { node: unknown }) => shown(e.node));
+    }
   } catch (error) {
     console.error("Failed to fetch all storefront products:", error);
   }
   // Sample products in local development without a store, so colour swatches work there too.
   if (catalogSamplesAllowed() && !isStoreConfigured()) {
-    return sampleProductNodes().slice(0, first).map((node) => ({ node }));
+    const { shown } = await productVisibility();
+    return sampleProductNodes().filter(shown).slice(0, first).map((node) => ({ node }));
   }
   return [];
 }
@@ -413,16 +440,16 @@ export async function fetchProductsByIds(ids: string[]): Promise<ProductPage> {
   const empty = { products: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } };
   if (wanted.length === 0) return empty;
 
-  const hide = await hidesSoldOut();
+  const [hide, visibility] = await Promise.all([hidesSoldOut(), productVisibility()]);
   const client = storefront();
   if (client) {
     const gids = wanted.map((id) => (id.startsWith('gid://') ? id : `gid://shopify/Product/${id}`));
     const data: { nodes?: Array<{ id?: string } | null> } | null = await request(STOREFRONT_QUERIES.GET_PRODUCTS_BY_IDS, { ids: gids });
-    const nodes = (data?.nodes ?? []).filter((n): n is { id: string } => !!n?.id && !(hide && isSoldOut(n)));
+    const nodes = (data?.nodes ?? []).filter((n): n is { id: string } => !!n?.id && visibility.shown(n) && !(hide && isSoldOut(n)));
     return { products: { edges: nodes.map((node) => ({ node })), pageInfo: { hasNextPage: false, endCursor: null } } };
   }
 
   if (!catalogSamplesAllowed()) throw new Error('Store is not configured');
-  const nodes = wanted.map((id) => sampleProductById(id)).filter((n): n is SampleProductNode => n !== null && !(hide && isSoldOut(n)));
+  const nodes = wanted.map((id) => sampleProductById(id)).filter((n): n is SampleProductNode => n !== null && visibility.shown(n) && !(hide && isSoldOut(n)));
   return { products: { edges: nodes.map((node) => ({ node })), pageInfo: { hasNextPage: false, endCursor: null } } };
 }

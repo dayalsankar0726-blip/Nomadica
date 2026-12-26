@@ -5,7 +5,8 @@
 import { cookies } from 'next/headers';
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
-import { sampleFlatProducts } from '@/lib/content/demo-catalog';
+import { sampleFlatProducts, sampleProductNodes } from '@/lib/content/demo-catalog';
+import { productVisibility } from '@/lib/shopify/visibility';
 
 import { POLICY } from '@/lib/site';
 import { getSiteInfo } from '@/lib/settings/server';
@@ -55,6 +56,8 @@ export interface ServerCart {
   /** Total in the smallest currency unit (paise for INR), as Razorpay expects. */
   totalMinor: number;
   isMock: boolean;
+  /** Products the store has since taken off the website: a new order can't be started with them. */
+  offSale?: string[];
   /** The free-shipping amount this cart was priced with. */
   freeShippingThreshold?: number;
 }
@@ -83,7 +86,8 @@ export interface ShopifyCart {
           id?: string;
           title?: string;
           price?: { amount?: string; currencyCode?: string };
-          product?: { title?: string; images?: { edges?: Array<{ node?: { url?: string } }> } };
+          image?: { url?: string } | null;
+          product?: { id?: string; title?: string; collections?: { edges?: unknown[] }; images?: { edges?: Array<{ node?: { url?: string } }> } };
         };
       };
     }>;
@@ -179,7 +183,7 @@ export function serverCartFromShopify(cart: ShopifyCart, rules: ShippingRules = 
       title: merch.product?.title || merch.title || 'Product',
       quantity: node.quantity,
       unitPrice: parseFloat(merch.price.amount),
-      image: merch.product?.images?.edges?.[0]?.node?.url,
+      image: merch.image?.url || merch.product?.images?.edges?.[0]?.node?.url,
     };
   });
 
@@ -222,7 +226,10 @@ export async function loadServerCart(cartId: unknown): Promise<ServerCart> {
 
   const data = await storefront().request(STOREFRONT_QUERIES.GET_CART, { id });
   if (!data?.cart) throw new CartError('Cart not found');
-  return serverCartFromShopify(data.cart, await savedShippingRules());
+  const cart = serverCartFromShopify(data.cart, await savedShippingRules());
+  const { shown } = await productVisibility();
+  const products = ((data.cart as ShopifyCart).lines?.edges ?? []).map((e) => e.node.merchandise?.product);
+  return { ...cart, offSale: products.filter((p) => p && !shown(p)).map((p) => p?.title || 'A product') };
 }
 
 /**
@@ -292,5 +299,11 @@ async function loadMockCart(cartId: string): Promise<ServerCart> {
   const percent = code ? DEV_SAMPLE_CODES[code] : undefined;
   const subtotal = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
   const discount = percent ? { codes: [code!], amount: Math.round((subtotal * percent) / 100) } : undefined;
-  return buildServerCart(cartId, lines, 'INR', true, discount, await savedShippingRules());
+  const { shown } = await productVisibility();
+  const nodes = sampleProductNodes();
+  const offSale = lines
+    .map((l) => nodes.find((n) => n.variants.edges.some((v) => v.node.id === l.variantId)))
+    .filter((n) => n && !shown(n))
+    .map((n) => n!.title);
+  return { ...buildServerCart(cartId, lines, 'INR', true, discount, await savedShippingRules()), offSale };
 }

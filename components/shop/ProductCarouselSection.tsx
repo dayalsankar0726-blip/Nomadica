@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Heart, X, type LucideIcon } from "lucide-rea
 import Image from "next/image";
 import { getShopifyImageUrl } from "@/lib/images/shopifyImage";
 import { formatINR } from "@/lib/pricing";
+import { LIMITED_STYLE, limitedText } from "@/components/shop/limited";
 import { SOLD_OUT_PHOTO, SoldOutLabel } from "@/components/shop/SoldOutLabel";
 import { api } from "@/components/api/api";
 import { useAuth, getStoredAuth } from "@/utils/hooks/useAuth";
@@ -380,7 +381,8 @@ export function ProductCarouselSection({
                     : (activeVar ? activeVar.image : (product.image || product.images?.[0]?.node?.url));
                   const pHandle = activeVar ? (activeVar.handle || product.handle) : product.handle;
                   // Wishlist the colour the shopper is looking at, not the group's first colour.
-                  const wishlistId: string = activeVar?.id || product.id;
+                  const wishlistId: string = activeVar?.productId || activeVar?.id || product.id;
+                  const pHref = `/products/${pHandle}${hasInteracted && activeVar?.ownColour ? `?colour=${encodeURIComponent(activeVar.ownColour)}` : ""}`;
                   const isSaved = wishlistSet.has(wishlistId);
                   // Until a colour is picked, sold out means every colour is.
                   const showSoldOut = !!(hasInteracted ? activeVar?.soldOut ?? product.soldOut : product.soldOut);
@@ -406,7 +408,7 @@ export function ProductCarouselSection({
                       {/* Image + wishlist (siblings, so there's no button inside the link) */}
                       <div style={{ position: "relative" }}>
                         <Link
-                          href={`/products/${pHandle}`}
+                          href={pHref}
                           tabIndex={-1}
                           aria-hidden="true"
                           style={{ textDecoration: "none", display: "block" }}
@@ -477,7 +479,7 @@ export function ProductCarouselSection({
                           }}
                         >
                           <Link
-                            href={`/products/${pHandle}`}
+                            href={pHref}
                             style={{
                               textDecoration: "none",
                               color: isHovered ? "var(--primary-gold)" : "var(--charcoal)",
@@ -501,6 +503,8 @@ export function ProductCarouselSection({
                           )}
                         </div>
 
+                        {!!activeVar?.limited && !showSoldOut && !activeVar.soldOut && <p style={{ ...LIMITED_STYLE, margin: "-0.5rem 0 0.75rem" }}>{limitedText(activeVar.limited)}</p>}
+
                         {/* Swatches */}
                         {(() => {
                           const uniqueVars = (product.colorVariants || []).filter(
@@ -508,7 +512,7 @@ export function ProductCarouselSection({
                               arr.findIndex(
                                 (other: any) =>
                                   other.id === v.id ||
-                                  (other.colorHex && v.colorHex && other.colorHex.toLowerCase() === v.colorHex.toLowerCase())
+                                  (!v.ownColour && other.colorHex && v.colorHex && other.colorHex.toLowerCase() === v.colorHex.toLowerCase())
                               ) === idx
                           );
                           if (uniqueVars.length === 0) return null;

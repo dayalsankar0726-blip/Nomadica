@@ -9,6 +9,8 @@ import { useState, useEffect, useRef, useCallback, memo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Play, X, Loader2, ArrowRight } from "lucide-react";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { pageBanner } from "@/lib/settings/page-banners";
 
 interface TravelShort {
   id: string;
@@ -164,6 +166,7 @@ export default function TravelInspirationPage() {
 
   useEffect(() => () => { document.body.style.overflow = ""; }, []);
 
+  const banner = pageBanner(useSiteSettings().settings.banners, "inspiration");
   const retryToken = pageToken ?? "1";
 
   return (
@@ -173,18 +176,17 @@ export default function TravelInspirationPage() {
         className="min-h-[140px] sm:min-h-[250px] md:min-h-[400px] lg:min-h-[450px]"
         style={{ position: "relative", width: "100%", aspectRatio: "2000/693", overflow: "hidden" }}
       >
-        <Image src="/Shorts Banner.jpg" alt="" fill priority sizes="100vw" style={{ objectFit: "cover", objectPosition: "center" }} />
+        <Image src={banner.image} alt="" fill priority sizes="100vw" style={{ objectFit: "cover", objectPosition: "center" }} />
       </section>
 
       <main className="w-full max-w-[1400px] mx-auto px-4 sm:px-8 pb-16">
         <header className="text-center max-w-2xl mx-auto py-10 sm:py-14">
           <h1 className="font-['Playfair_Display',_serif] text-[clamp(2rem,5vw,3.25rem)] font-medium leading-tight text-[#1E1E1E] mb-4">
-            Travel inspiration
+            {banner.title}
           </h1>
-          <p className="font-['Montserrat',_sans-serif] text-base leading-relaxed text-[rgba(30,30,30,0.8)] m-0">
-            A collection of travel films from creators on YouTube, picked to spark ideas for your next trip.
-            Each video is credited to its creator.
-          </p>
+          {banner.text && (
+            <p className="font-['Montserrat',_sans-serif] text-base leading-relaxed text-[rgba(30,30,30,0.8)] m-0">{banner.text}</p>
+          )}
         </header>
 
         {videos.length > 0 && (

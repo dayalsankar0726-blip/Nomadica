@@ -16,18 +16,19 @@ export interface RazorpayPaymentError {
 }
 
 const NOT_CHARGED = 'You have not been charged.';
-const TRY_AGAIN = 'Please try again, use a different payment method, or choose Cash on Delivery.';
+const tryAgain = (cod: boolean) =>
+  cod ? 'Please try again, use a different payment method, or choose Cash on Delivery.' : 'Please try again or use a different payment method.';
 
 // Razorpay sometimes returns technical text; don't show that to customers.
 const UNHELPFUL = /undefined|null|internal|exception|bad_request|server error/i;
 
-/** Message shown after Razorpay reports a failed payment and the customer closes the window. */
-export function failedPaymentMessage(error?: RazorpayPaymentError | null): string {
+/** `cod`: cash on delivery is offered. Message shown after Razorpay reports a failed payment and the customer closes the window. */
+export function failedPaymentMessage(error?: RazorpayPaymentError | null, cod = true): string {
   const description = error?.description?.trim();
   const reason = description && description.length <= 200 && !UNHELPFUL.test(description)
     ? description.replace(/\.?$/, '.')
     : 'Your payment could not be completed.';
-  return `Payment failed: ${reason} ${NOT_CHARGED} ${TRY_AGAIN}`;
+  return `Payment failed: ${reason} ${NOT_CHARGED} ${tryAgain(cod)}`;
 }
 
 /** Message shown when the customer closes the Razorpay window without paying. */

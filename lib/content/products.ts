@@ -2,6 +2,7 @@
 //
 // Shared types and checks for managing Shopify products from the content admin.
 // No server-only imports, so client components can use them.
+import { HEX, MAX_LIMITED, type ProductColour } from '@/lib/products/details';
 import { z } from 'zod';
 import { isImageUrl } from './links';
 
@@ -30,6 +31,8 @@ export interface ProductImage {
   id?: string;
   url: string;
   alt: string;
+  /** The colour this photo shows; absent = it shows for every colour. */
+  colour?: string;
 }
 
 export interface ProductOption {
@@ -65,6 +68,12 @@ export interface AdminProductDetail {
   variants: ProductVariantRow[];
   collectionIds: string[];
   published: boolean;
+  /** Shades picked for the colours. */
+  colours: ProductColour[];
+  /** Size chart id; "" = none; absent = never chosen. */
+  sizeChart?: string;
+  /** "Only … left" typed by the admin for a product without colours; null = no message. */
+  limited: number | null;
   /** When Shopify last saved the product (ISO time). */
   updatedAt: string;
   /** When the product was first created (ISO time). */
@@ -102,6 +111,10 @@ export const MAX_VARIANTS = 100;
 export const MIN_IMAGES = 1;
 export const MAX_IMAGES = 20;
 
+const LIMITED_HELP = `“Only … left” needs a whole number from 1 to ${MAX_LIMITED}.`;
+
+const LIMITED = z.number({ error: LIMITED_HELP }).int(LIMITED_HELP).min(1, LIMITED_HELP).max(MAX_LIMITED, LIMITED_HELP).nullable();
+
 export const PRODUCT_INPUT = z
   .object({
     title: plain(255).min(1, 'Title is required.'),
@@ -117,6 +130,7 @@ export const PRODUCT_INPUT = z
           id: z.string().regex(/^gid:\/\/shopify\/\w+\/\d+$/).optional(),
           url: z.string().trim().max(1000).refine(isImageUrl, 'Upload an image'),
           alt: plain(512),
+          colour: plain(255).optional(),
         }),
       )
       .min(MIN_IMAGES, 'Add at least one product image. The first one is the cover customers see.')
@@ -143,8 +157,11 @@ export const PRODUCT_INPUT = z
       )
       .min(1, 'A product needs at least one variant.')
       .max(MAX_VARIANTS, `Up to ${MAX_VARIANTS} size/colour combinations can be managed here.`),
-    collectionIds: z.array(z.string().regex(/^gid:\/\/shopify\/Collection\/\d+$/)).max(250),
-    published: z.boolean(),
+    colours: z.array(z.object({ name: plain(255).min(1), hex: z.string().regex(HEX, 'Pick a shade for every colour.'), limited: LIMITED.optional() })).max(100).default([]),
+    sizeChart: z.string().max(40).optional(),
+    limited: LIMITED.default(null),
+    /** Absent = leave it as it is. */
+    published: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     const names = v.options.map((o) => o.name.toLowerCase());
@@ -167,7 +184,8 @@ export const PRODUCT_INPUT = z
     const combos = v.variants.map((r) => r.options.join('\u0000').toLowerCase());
     if (new Set(combos).size !== combos.length) ctx.addIssue({ code: 'custom', message: 'Two variants have the same options.', path: ['variants'] });
   });
-export type ProductInput = z.infer<typeof PRODUCT_INPUT>;
+/** What gets saved: the form, plus what the form doesn't change (pages are chosen elsewhere). */
+export type ProductInput = Omit<z.infer<typeof PRODUCT_INPUT>, 'published'> & { published: boolean; collectionIds: string[] };
 
 /** Every combination of the option values, e.g. Size × Colour. Keeps rows that already exist. */
 export function buildVariantRows(options: ProductOption[], existing: ProductVariantRow[], defaults: { price: string }): ProductVariantRow[] {
@@ -188,6 +206,46 @@ export function buildVariantRows(options: ProductOption[], existing: ProductVari
         stock: 0,
       },
   );
+}
+
+const rowKey = (vals: string[]) => vals.map((v) => v.trim().toLowerCase()).join('\u0000');
+const sameText = (a: string | undefined, b: string | undefined) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+
+/**
+ * Changes the options and rebuilds the rows. A new value is offered with everything already on
+ * sale; a combination the admin left out (Red without L) stays out. Adding a first colour to a
+ * product that already has sizes keeps each size's price and stock for that colour.
+ */
+export function changeOptionValues(options: ProductOption[], rows: ProductVariantRow[], next: ProductOption[]): ProductVariantRow[] {
+  const was = next.map((o) => options.findIndex((x) => sameText(x.name, o.name)));
+  // Rows as they are now, in the new option order. A brand-new option starts at its first value.
+  const carried = new Map<string, ProductVariantRow>();
+  for (const r of rows) {
+    const vals = next.map((o, i) => (was[i] >= 0 ? r.options[was[i]] : o.values[0]));
+    if (!carried.has(rowKey(vals))) carried.set(rowKey(vals), { ...r, options: vals });
+  }
+  const kept = [...carried.values()];
+  const isNew = (value: string, i: number) => !kept.some((r) => sameText(r.options[i], value));
+  return buildVariantRows(next, kept, { price: rows[0]?.price ?? '' }).filter(({ options: vals }) => {
+    if (carried.has(rowKey(vals))) return true;
+    const fresh = vals.map(isNew);
+    // Add it only when it has a new value, and what it shares with the old rows is really on sale.
+    return fresh.includes(true) && kept.some((r) => vals.every((v, i) => fresh[i] || sameText(r.options[i], v)));
+  });
+}
+
+/** Leaves out values that no row uses any more (the last colour that had XXL was removed). */
+export const usedOptions = (options: ProductOption[], rows: ProductVariantRow[]): ProductOption[] =>
+  options.map((o, i) => ({ ...o, values: o.values.filter((v) => rows.some((r) => sameText(r.options[i], v))) })).filter((o) => o.values.length);
+
+/** Adds or removes one size for one colour; `at` says where they are in the options. */
+export function setColourSize(
+  options: ProductOption[], rows: ProductVariantRow[], at: { size: number; colour: number }, size: string, colour: string, on: boolean,
+): ProductVariantRow[] {
+  const isPair = (r: ProductVariantRow) => sameText(r.options[at.size], size) && sameText(r.options[at.colour], colour);
+  if (!on) return rows.filter((r) => !isPair(r));
+  const existing = new Set(rows.map((r) => rowKey(r.options)));
+  return buildVariantRows(options, rows, { price: rows[0]?.price ?? '' }).filter((r) => existing.has(rowKey(r.options)) || isPair(r));
 }
 
 export const isProductGid = (v: unknown): v is string => typeof v === 'string' && /^gid:\/\/shopify\/Product\/\d+$/.test(v);

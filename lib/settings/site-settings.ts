@@ -3,13 +3,15 @@
 // "Website details" the store owner edits in the dashboard (Settings → Website details):
 // contact details, shop rules (shipping fee, free-shipping amount, return window, delivery
 // times), the order collections appear in, and what happens to sold-out products (set on the
-// Inventory page). Saved in Shopify as one shop metafield
+// Inventory page). Also the logos, announcement bar and page banners ("Logo & banners"). Saved in Shopify as one shop metafield
 // (namespace "nomadica", key "site_settings", JSON), so Shopify stays the single source.
 //
 // Client-safe: types, defaults and validation only. Read them with getSiteSettings() on the
 // server (lib/settings/server.ts) or useSiteSettings() in client components.
 import { z } from 'zod';
 import { POLICY, SITE } from '@/lib/site';
+import { isHostedImage, isSafeHref } from '@/lib/content/links';
+import { DEFAULT_PAGE_BANNERS, PAGE_BANNER_KEYS, type PageBannerKey } from './page-banners';
 
 export const SETTINGS_NAMESPACE = 'nomadica';
 export const SETTINGS_KEY = 'site_settings';
@@ -24,13 +26,21 @@ export const DEFAULT_COLLECTION_ORDER = [
   'beach-vibes',
 ];
 
-const text = (max: number) => z.string().trim().max(max);
+const text = (max: number, message?: string) => z.string().trim().max(max, message);
 /** Empty text means "not known yet": the site hides it. */
 const optional = (max: number) =>
   z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), text(max).nullable());
 const days = z.string().trim().regex(/^\d{1,2}(\s*[–-]\s*\d{1,2})?$/, 'Use a number of days like 3 or a range like 4–7').transform((v) => v.replace(/\s*-\s*/, '–'));
 const whole = (min: number, max: number, label: string) =>
   z.coerce.number({ message: `${label} must be a number` }).int(`${label} must be a whole number`).min(min, `${label} can’t be below ${min}`).max(max, `${label} can’t be above ${max}`);
+
+/** An uploaded picture; "" = the built-in one. */
+const picture = text(1000).refine((v) => v === '' || isHostedImage(v), 'Upload the picture again');
+const banner = z.object({
+  title: text(80, 'Headings can have up to 80 characters'),
+  text: text(240, 'Banner text can have up to 240 characters'),
+  image: picture,
+});
 
 export const SITE_SETTINGS_SCHEMA = z.object({
   contact: z.object({
@@ -63,6 +73,22 @@ export const SITE_SETTINGS_SCHEMA = z.object({
     /** Sold-out products on the website: "label" = shown faded with a Sold out label, "hide" = left out of lists. */
     soldOut: z.enum(['label', 'hide']),
   }),
+  /** True once the admin chose the Shop All products; from then on unselected products are hidden. */
+  productPages: z.object({ shopAll: z.boolean() }),
+  payments: z.object({
+    /** Offer cash on delivery at checkout. */
+    cod: z.boolean(),
+  }),
+  brand: z.object({ headerLogo: picture, footerLogo: picture }),
+  /** The strip above the header. A link makes the whole message clickable. */
+  announcement: z
+    .object({
+      on: z.boolean(),
+      text: text(140, 'The announcement can have up to 140 characters'),
+      link: text(500).refine((v) => v === '' || isSafeHref(v), 'Announcement link: use a link that starts with / or https://'),
+    })
+    .refine((a) => !a.on || a.text !== '', 'Write the announcement, or switch it off'),
+  banners: z.object(Object.fromEntries(PAGE_BANNER_KEYS.map((k) => [k, banner])) as Record<PageBannerKey, typeof banner>),
   /** Collection handles in the order lists show them; others follow in Shopify's order. */
   collectionOrder: z.array(z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,254}$/)).max(250),
 });
@@ -91,6 +117,11 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     refundDays: POLICY.refundDays,
   },
   stock: { soldOut: 'label' },
+  productPages: { shopAll: false },
+  payments: { cod: true },
+  brand: { headerLogo: '', footerLogo: '' },
+  announcement: { on: false, text: '', link: '' },
+  banners: DEFAULT_PAGE_BANNERS,
   collectionOrder: DEFAULT_COLLECTION_ORDER,
 };
 
@@ -109,7 +140,18 @@ export function mergeSiteSettings(raw: unknown): SiteSettings {
     const parsed = shape.safeParse(merged);
     return (parsed.success ? parsed.data : DEFAULT_SITE_SETTINGS[key]) as SiteSettings[K];
   };
-  return { contact: group('contact'), rules: group('rules'), stock: group('stock'), collectionOrder: group('collectionOrder') };
+  // Page by page, so one bad or missing banner never resets the others.
+  const saved = (obj.banners && typeof obj.banners === 'object' ? obj.banners : {}) as Record<string, object | undefined>;
+  const banners = Object.fromEntries(
+    PAGE_BANNER_KEYS.map((k) => {
+      const parsed = banner.safeParse({ ...DEFAULT_PAGE_BANNERS[k], ...saved[k] });
+      return [k, parsed.success ? parsed.data : DEFAULT_PAGE_BANNERS[k]];
+    }),
+  ) as SiteSettings['banners'];
+  return {
+    contact: group('contact'), rules: group('rules'), stock: group('stock'), payments: group('payments'), productPages: group('productPages'),
+    brand: group('brand'), announcement: group('announcement'), banners, collectionOrder: group('collectionOrder'),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -141,6 +183,8 @@ export type PolicyInfo = {
   deliveryDays: string;
   refundDays: string;
   shipsInternationally: boolean;
+  /** Cash on delivery is offered at checkout. */
+  cod: boolean;
 };
 
 export function siteInfo(s: SiteSettings): SiteInfo {
@@ -159,7 +203,7 @@ export function siteInfo(s: SiteSettings): SiteInfo {
 }
 
 export function policyInfo(s: SiteSettings): PolicyInfo {
-  return { ...POLICY, ...s.rules };
+  return { ...POLICY, ...s.rules, cod: s.payments.cod };
 }
 
 /** Sorts collections by the saved order; any not in it follow in their original order. */

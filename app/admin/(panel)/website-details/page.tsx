@@ -21,7 +21,7 @@ export default async function WebsiteDetailsPage() {
   const [settings, collections] = await Promise.all([getSiteSettingsForAdmin(), collectionOptions()]);
   return (
     <>
-      <PageHeader title="Website details" subtitle="Shop rules, contact details and collection order, saved in Shopify and used on every page of the website." />
+      <PageHeader title="Website details" subtitle="Shop rules, payments, contact details and collection order, saved in Shopify and used on every page of the website." />
       <WebsiteDetailsEditor initial={settings} collections={collections} canEdit={admin.role === "owner"} />
     </>
   );

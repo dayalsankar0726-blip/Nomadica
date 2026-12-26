@@ -1,23 +1,27 @@
 "use client";
-// Add / edit a Shopify product. Layout: a header bar (back, delete, Save draft, Publish), an
-// image gallery with a cover, Visibility / Preview / Collections cards, and a Product details
-// panel with General and Advanced (sizes, colours, per-variant prices and stock) tabs.
+// Add / edit a Shopify product: its photos and its details, nothing else. Where it shows is chosen
+// on the website pages, and hiding it is a switch in the Products list. The details panel has a
+// General tab and one for sizes, size chart, colours, limited quantity and stock.
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useEditorGuard } from "./useEditorGuard";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Alert, Autocomplete, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
-  FormControlLabel, IconButton, InputAdornment, MenuItem, Paper, Snackbar, Stack, Switch, Table, TableBody, TableCell,
+  Alert, Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
+  IconButton, InputAdornment, MenuItem, Paper, Snackbar, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
-import { ArrowLeft, ExternalLink, Percent, Plus, Star, Trash2, Type } from "lucide-react";
+import { ArrowLeft, Percent, Plus, Star, Trash2, Type } from "lucide-react";
 import { htmlToText } from "@/lib/content/collections";
 import {
-  MAX_IMAGES, MAX_OPTIONS, MIN_IMAGES, MAX_VARIANTS, buildVariantRows, isPrintOnDemand, priceProblem,
-  type AdminProductDetail, type ProductImage, type ProductStatus, type ProductVariantRow,
+  MAX_IMAGES, MAX_OPTIONS, MIN_IMAGES, MAX_VARIANTS, buildVariantRows, changeOptionValues, isPrintOnDemand, parseTags, priceProblem, setColourSize, usedOptions,
+  type AdminProductDetail, type ProductImage, type ProductOption, type ProductStatus, type ProductVariantRow,
 } from "@/lib/content/products";
-import { deleteProduct, listCollectionsForProducts, saveProduct } from "../actions";
+import { SHOP_LISTS, type ShopListSlug } from "@/lib/content/shop-lists";
+import { colourHex, isColourOption, isSizeOption, limitedText } from "@/lib/products/details";
+import { automaticChartId, sizesMissingFrom, type SizeChart } from "@/lib/products/sizeChart";
+import { deleteProduct, saveProduct } from "../actions";
+import { ColourPicker, SizePicker, limitedDigits } from "./SizeAndColours";
 import { useImageUpload } from "./fields";
 
 const BROWN = "#6B4E37";
@@ -26,25 +30,10 @@ const numericId = (gid: string) => gid.split("/").pop() ?? "";
 const STATUS_LABEL: Record<ProductStatus, string> = { ACTIVE: "Active", DRAFT: "Draft", ARCHIVED: "Archived" };
 const PRODUCT_TYPES = ["T-Shirt", "Oversized T-Shirt", "Hoodie", "Sweatshirt", "Cap", "Tote Bag", "Mug"];
 
-type OptionDraft = { name: string; valuesText: string };
-const parseValues = (text: string) => [...new Set(text.split(",").map((v) => v.trim()).filter(Boolean))];
 const lastUpdate = (iso?: string) =>
   !iso || Number.isNaN(Date.parse(iso))
     ? "Saved in Shopify"
     : "Last update " + new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).replace(",", " at");
-
-/** Small card with a title and a line of help, like the reference's side cards. */
-function SideCard({ title, help, children }: { title: string; help: string; children: React.ReactNode }) {
-  return (
-    <Paper sx={{ p: 2.5, display: "flex", flexDirection: "column", gap: 1.5, height: "100%" }}>
-      <Box>
-        <Typography component="h2" sx={{ fontWeight: 700, fontSize: 16 }}>{title}</Typography>
-        <Typography sx={{ fontSize: 13, color: "text.secondary" }}>{help}</Typography>
-      </Box>
-      {children}
-    </Paper>
-  );
-}
 
 function Label({ children, required }: { children: React.ReactNode; required?: boolean }) {
   return (
@@ -83,6 +72,7 @@ function Gallery({ images, onChange, missing }: { images: ProductImage[]; onChan
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={img.url} alt={img.alt} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         {cover && <Chip label="Cover" size="small" sx={{ position: "absolute", left: 10, bottom: 10, bgcolor: "#fff", fontWeight: 600 }} />}
+        {img.colour && <Chip label={img.colour} size="small" sx={{ position: "absolute", right: 10, bottom: 10, maxWidth: "60%", bgcolor: "#fff", fontWeight: 600 }} />}
         <Stack
           className="tile-actions"
           direction="row"
@@ -198,18 +188,49 @@ function VariantsTable({ rows, optionNames, lockSku, onChange }: {
 
 // --- Editor ------------------------------------------------------------------------------
 
-/** Example values that match what the option is called. */
-function optionExample(name: string, index: number): string {
-  const n = name.trim().toLowerCase();
-  if (/colou?r|shade/.test(n)) return "Black, White, Olive";
-  if (/size/.test(n)) return "S, M, L, XL";
-  if (/fabric|material/.test(n)) return "Cotton, Linen";
-  if (/fit|style/.test(n)) return "Regular, Oversized";
-  if (n) return "First, Second, Third";
-  return index === 0 ? "S, M, L, XL" : "Black, White, Olive";
+/** Another option a few products have besides size and colour, like Fabric. */
+function OtherOption({ option, onChange, onRemove }: { option: ProductOption; onChange: (values: string[]) => void; onRemove: () => void }) {
+  const [text, setText] = useState(option.values.join(", "));
+  return (
+    <Section title={option.name} help="Separate the choices with commas.">
+      <Stack direction="row" spacing={1}>
+        <TextField
+          fullWidth
+          size="small"
+          value={text}
+          onChange={(e) => { setText(e.target.value); const v = parseTags(e.target.value); if (v.length) onChange(v); }}
+          onBlur={() => setText(option.values.join(", "))}
+          slotProps={{ htmlInput: { "aria-label": `${option.name} choices` } }}
+        />
+        <Tooltip title="Remove option"><IconButton aria-label={`Remove option ${option.name}`} color="error" onClick={onRemove}><Trash2 size={18} /></IconButton></Tooltip>
+      </Stack>
+    </Section>
+  );
 }
 
-export function ProductEditor({ product }: { product: AdminProductDetail | null }) {
+/** One titled block of the sizes and stock tab. */
+function Section({ title, help, children }: { title: string; help?: string; children: React.ReactNode }) {
+  return (
+    <Box component="section" sx={{ "& + &": { borderTop: "1px solid #F1E9DF", pt: 2.5 } }}>
+      <Typography component="h3" sx={{ fontWeight: 700, fontSize: 15 }}>{title}</Typography>
+      {help && <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1.25 }}>{help}</Typography>}
+      {children}
+    </Box>
+  );
+}
+
+const DEFAULT_SIZES: ProductOption[] = [{ name: "Size", values: ["S", "M", "L", "XL"] }];
+
+export function ProductEditor({ product, charts, added, from }: {
+  product: AdminProductDetail | null;
+  /** Size charts to choose from. */
+  charts: SizeChart[];
+  /** Just added: "ok", or "check" when part of it wasn't saved. */
+  added?: "ok" | "check";
+  /** The Shop page whose Edit button opened this; the back arrow returns there. */
+  from?: ShopListSlug;
+}) {
+  const back = from ? { href: `/admin/shop/${from}`, title: SHOP_LISTS[from].title } : { href: "/admin/products", title: "Products" };
   const router = useRouter();
   const isNew = product === null;
   const initialDescription = htmlToText(product?.description ?? "");
@@ -222,17 +243,14 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
   const [productType, setProductType] = useState(product?.productType ?? "T-Shirt");
   const [tags, setTags] = useState<string[]>(product?.tags ?? []);
   const [images, setImages] = useState<ProductImage[]>(product?.images ?? []);
-  const [options, setOptions] = useState<OptionDraft[]>(
-    product ? product.options.map((o) => ({ name: o.name, valuesText: o.values.join(", ") })) : [{ name: "Size", valuesText: "S, M, L, XL" }],
-  );
-  const [rows, setRows] = useState<ProductVariantRow[]>(
-    product?.variants ?? buildVariantRows([{ name: "Size", values: ["S", "M", "L", "XL"] }], [], { price: "" }),
-  );
-  const [collectionIds, setCollectionIds] = useState<string[]>(product?.collectionIds ?? []);
-  const [published, setPublished] = useState(product?.published ?? true);
-  const [collections, setCollections] = useState<{ id: string; title: string }[] | null>(null);
+  const [options, setOptions] = useState<ProductOption[]>(product ? usedOptions(product.options, product.variants) : DEFAULT_SIZES);
+  const [rows, setRows] = useState<ProductVariantRow[]>(product?.variants ?? buildVariantRows(DEFAULT_SIZES, [], { price: "" }));
+  const [shades, setShades] = useState(product?.colours ?? []);
+  // Undefined until someone chooses: T-shirts then get the T-shirt chart by themselves.
+  const [sizeChart, setSizeChart] = useState(product?.sizeChart);
+  const [limited, setLimited] = useState(product?.limited ? String(product.limited) : "");
   const [tab, setTab] = useState<"general" | "advanced">("general");
-  const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [toast, setToast] = useState<{ kind: "success" | "warning" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const [deleting, setDeleting] = useState(false);
   const [triedSave, setTriedSave] = useState(false);
@@ -240,12 +258,30 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
   const [typed, setTyped] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  useEffect(() => {
-    listCollectionsForProducts().then((c) => setCollections(c ?? [])).catch(() => setCollections([]));
-  }, []);
+  // After a save, new photos and sizes get their Shopify ids, so the next save updates them
+  // instead of adding them again.
+  const [seen, setSeen] = useState(product?.updatedAt);
+  if (product && product.updatedAt !== seen) {
+    setSeen(product.updatedAt);
+    if (product.images.length === images.length) setImages(images.map((img, i) => (img.id ? img : { ...img, id: product.images[i].id })));
+    const saved = new Map(product.variants.map((v) => [v.options.join("/").toLowerCase(), v]));
+    setRows(rows.map((r) => {
+      const now = r.id ? undefined : saved.get(r.options.join("/").toLowerCase());
+      return now ? { ...r, id: now.id, inventoryItemId: now.inventoryItemId } : r;
+    }));
+  }
 
-  const parsedOptions = options.map((o) => ({ name: o.name.trim(), values: parseValues(o.valuesText) })).filter((o) => o.name && o.values.length);
-  const combos = parsedOptions.reduce((n, o) => n * o.values.length, 1);
+  const at = { size: options.findIndex((o) => isSizeOption(o.name)), colour: options.findIndex((o) => isColourOption(o.name)) };
+  const sizes = options[at.size]?.values ?? [];
+  const colourNames = options[at.colour]?.values ?? [];
+  const colours = colourNames.map((name) => ({ name, hex: colourHex(name, shades), limited: shades.find((c) => c.name.toLowerCase() === name.toLowerCase())?.limited ?? null }));
+  /** The sizes one colour comes in. */
+  const sizesOf = (colour: string) =>
+    at.size < 0 ? [] : sizes.filter((s) => rows.some((r) => r.options[at.colour]?.toLowerCase() === colour.toLowerCase() && r.options[at.size]?.toLowerCase() === s.toLowerCase()));
+  const others = options.filter((o) => !isSizeOption(o.name) && !isColourOption(o.name));
+  const chartId = sizeChart ?? automaticChartId({ productType, name: title });
+  const chart = charts.find((c) => c.id === chartId);
+  const chartMissing = chart ? sizesMissingFrom(chart, sizes) : [];
 
   // General tab: one price (and discount) for every variant, when they all match.
   const samePrice = rows.every((r) => r.price === rows[0]?.price && r.compareAtPrice === rows[0]?.compareAtPrice);
@@ -267,13 +303,51 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
     setRows(rows.map((r) => ({ ...r, price: p, compareAtPrice: compareFor(p, d) })));
   }
 
-  function changeOptions(next: OptionDraft[]) {
-    setOptions(next);
-    const parsed = next.map((o) => ({ name: o.name.trim(), values: parseValues(o.valuesText) })).filter((o) => o.name && o.values.length);
-    if (parsed.reduce((n, o) => n * o.values.length, 1) <= MAX_VARIANTS) setRows(buildVariantRows(parsed, rows, { price: rows[0]?.price ?? "" }));
+  function changeOptions(next: ProductOption[]): boolean {
+    return changeRows(next, changeOptionValues(options, rows, next));
+  }
+  /** Puts in new options and rows, unless there are too many or a colour would have no size left. */
+  function changeRows(next: ProductOption[], nextRows: ProductVariantRow[]): boolean {
+    const refuse = (text: string) => { setToast({ kind: "error", text }); return false; };
+    if (nextRows.length > MAX_VARIANTS) return refuse(`That makes ${nextRows.length} size and colour combinations. Up to ${MAX_VARIANTS} fit in one product.`);
+    const colourAt = next.findIndex((o) => isColourOption(o.name));
+    const empty = next[colourAt]?.values.filter((c) => !nextRows.some((r) => r.options[colourAt]?.toLowerCase() === c.toLowerCase())) ?? [];
+    if (empty.length) return refuse(`${empty.join(", ")} would have no size left. Add another size to it first, or remove the colour.`);
+    setOptions(usedOptions(next, nextRows));
+    setRows(nextRows);
+    return true;
+  }
+  /** Sets the sizes or colours; the option itself comes and goes with its first and last value. */
+  function setValues(is: (name: unknown) => boolean, name: string, values: string[]): boolean {
+    const has = options.some((o) => is(o.name));
+    if (!has && options.length >= MAX_OPTIONS) {
+      setToast({ kind: "error", text: `A product can have up to ${MAX_OPTIONS} kinds of choices.` });
+      return false;
+    }
+    return changeOptions(has ? options.map((o) => (is(o.name) ? { ...o, values } : o)).filter((o) => o.values.length) : [...options, { name, values }]);
+  }
+  function addColours(names: string[]) {
+    if (!setValues(isColourOption, "Colour", [...colourNames, ...names])) return;
+    // The product's own number moves to its first colour: from now on each colour has its own.
+    if (!colourNames.length && Number(limited) >= 1) setColour(names[0], { limited: Number(limited) });
+    setLimited("");
+  }
+  function setColour(name: string, patch: { hex?: string; limited?: number | null }) {
+    const now = colours.find((c) => c.name === name) ?? { name, hex: colourHex(name, shades), limited: null };
+    setShades([...shades.filter((c) => c.name.toLowerCase() !== name.toLowerCase()), { ...now, ...patch }]);
+  }
+  function removeColour(name: string) {
+    if (!setValues(isColourOption, "Colour", colourNames.filter((c) => c !== name))) return;
+    setShades(shades.filter((c) => c.name.toLowerCase() !== name.toLowerCase()));
+    setImages(images.map((img) => (img.colour?.toLowerCase() === name.toLowerCase() ? { ...img, colour: undefined } : img)));
   }
 
-  const form = { title, description, status, vendor, productType, tags, images, options, rows, collectionIds, published };
+  const form = {
+    title, description, status, vendor, productType, tags, options, sizeChart, limited, shades,
+    // Without ids: they arrive after a save and aren't something the admin changed.
+    images: images.map(({ url, alt, colour }) => ({ url, alt, colour })),
+    rows: rows.map((r) => ({ options: r.options, price: r.price, compareAtPrice: r.compareAtPrice, sku: r.sku, stock: r.stock })),
+  };
   const guard = useEditorGuard(form);
 
   function save(mode: "draft" | "publish" | "keep") {
@@ -281,7 +355,7 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
     const problems: string[] = [];
     if (images.length < MIN_IMAGES) problems.push("Add at least one product image.");
     if (!title.trim()) problems.push("Add a product name.");
-    if (combos > MAX_VARIANTS) problems.push(`That makes ${combos} combinations. Up to ${MAX_VARIANTS} can be managed here.`);
+    if (limited && !(Number(limited) >= 1)) problems.push("“Only … left” needs a number from 1, or leave it empty.");
     const priceIssue = rows.map((r) => priceProblem(r.price)).find(Boolean);
     const compareIssue = rows.map((r) => (r.compareAtPrice.trim() ? priceProblem(r.compareAtPrice) : null)).find(Boolean);
     if (priceIssue) problems.push(priceIssue);
@@ -292,7 +366,6 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
       return setToast({ kind: "error", text: problems.length === 1 ? problems[0] : `Fix ${problems.length} things before saving: ${problems.join(" ")}` });
     }
     const nextStatus: ProductStatus = mode === "draft" ? "DRAFT" : mode === "publish" ? "ACTIVE" : status;
-    const nextPublished = mode === "publish" ? true : published;
     startTransition(() => guard.once(async () => {
       const r = await saveProduct(product?.id ?? null, {
         title,
@@ -303,17 +376,19 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
         productType,
         tags,
         images,
-        options: parsedOptions,
+        options,
         variants: rows.map((row) => ({ ...row, price: row.price.trim(), compareAtPrice: row.compareAtPrice.trim() })),
-        collectionIds,
-        published: nextPublished,
+        colours,
+        sizeChart,
+        limited: limited && !colours.length ? Number(limited) : null,
+        // Publishing shows it; any other save leaves the Products list's switch as it is.
+        ...(mode === "publish" ? { published: true } : {}),
       });
       if (!r.ok) return setToast({ kind: "error", text: r.error });
       setStatus(nextStatus);
-      setPublished(nextPublished);
-      guard.markSaved({ ...form, status: nextStatus, published: nextPublished });
-      if (isNew && r.id) return router.replace(`/admin/products/${numericId(r.id)}`);
-      setToast({ kind: "success", text: r.message ?? "Saved." });
+      guard.markSaved({ ...form, status: nextStatus });
+      if (isNew && r.id) return router.replace(`/admin/products/${numericId(r.id)}?added=${r.warning ? "check" : "ok"}`);
+      setToast({ kind: r.warning ? "warning" : "success", text: r.message ?? "Saved." });
       router.refresh();
     }));
   }
@@ -324,7 +399,7 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
     startTransition(async () => {
       const r = await deleteProduct(product.id, typed);
       if (!r.ok) return setDeleteError(r.error);
-      router.replace("/admin/products");
+      router.replace(back.href);
       router.refresh();
     });
   }
@@ -335,8 +410,8 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
     <Box component="form" noValidate onSubmit={(e: React.FormEvent) => { e.preventDefault(); save(live ? "keep" : "publish"); }}>
       {/* Header bar */}
       <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: 2.5, display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-        <Tooltip title="Back to Shop All">
-          <IconButton component={Link} href="/admin/products" aria-label="Back to Shop All" sx={{ border: "1px solid #EAE2D7", borderRadius: 2.5 }}>
+        <Tooltip title={`Back to ${back.title}`}>
+          <IconButton component={Link} href={back.href} aria-label={`Back to ${back.title}`} sx={{ border: "1px solid #EAE2D7", borderRadius: 2.5 }}>
             <ArrowLeft size={18} />
           </IconButton>
         </Tooltip>
@@ -369,52 +444,22 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
         </Stack>
       </Paper>
 
+      {added === "ok" && (
+        <Alert severity="success" sx={{ mb: 2.5 }}>
+          Product added. Customers see it once you select it on a page: <Link href="/admin/home-page">Home</Link>, <Link href="/admin/shop/shop-all">Shop All</Link>, <Link href="/admin/shop/new-arrivals">New Arrivals</Link>, <Link href="/admin/shop/best-sellers">Best Sellers</Link> or a <Link href="/admin/collections">collection</Link>.
+        </Alert>
+      )}
+      {added === "check" && <Alert severity="warning" sx={{ mb: 2.5 }}>Product added, but part of it wasn’t saved. Check the colours, size chart and “Only … left”, then save again.</Alert>}
+
       {pod && (
         <Alert severity="warning" sx={{ mb: 2.5 }}>
           This product comes from the print-on-demand app (Unitee). Its sizes, colours and SKUs are linked to printing, so they are locked here; change them in Unitee. Everything else can be edited.
         </Alert>
       )}
 
-      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "5fr 6fr" }, alignItems: "start" }}>
+      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 5fr) minmax(0, 6fr)" }, alignItems: "start" }}>
         {/* Left column */}
-        <Stack spacing={2.5}>
-          <Gallery images={images} onChange={setImages} missing={imagesMissing} />
-          <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", sm: "1fr 1.2fr" } }}>
-            <Stack spacing={2.5}>
-              <SideCard title="Visibility" help="Choose whether customers can see this product on the website.">
-                <FormControlLabel control={<Switch checked={published} onChange={(e) => setPublished(e.target.checked)} />} label={published ? "Visible" : "Hidden"} />
-              </SideCard>
-              <SideCard title="Preview" help="See how the product looks to customers.">
-                {isNew ? (
-                  <Button variant="outlined" disabled fullWidth>Save first to preview</Button>
-                ) : (
-                  <Button variant="outlined" fullWidth href={`/products/${encodeURIComponent(product.handle)}`} target="_blank" rel="noreferrer" endIcon={<ExternalLink size={16} aria-hidden="true" />}>
-                    Preview
-                  </Button>
-                )}
-              </SideCard>
-            </Stack>
-            <SideCard title="Collections" help="Where this product appears on the website.">
-              {collections === null ? (
-                <Typography sx={{ fontSize: 14, color: "text.secondary" }}>Loading…</Typography>
-              ) : collections.length === 0 ? (
-                <Typography sx={{ fontSize: 14, color: "text.secondary" }}>No collections yet.</Typography>
-              ) : (
-                <Stack sx={{ maxHeight: 236, overflow: "auto", mx: -1, px: 1 }}>
-                  {collections.map((c) => (
-                    <FormControlLabel
-                      key={c.id}
-                      label={<Typography sx={{ fontSize: 14 }}>{c.title}</Typography>}
-                      control={<Checkbox size="small" checked={collectionIds.includes(c.id)} onChange={(e) => setCollectionIds(e.target.checked ? [...collectionIds, c.id] : collectionIds.filter((x) => x !== c.id))} />}
-                      sx={{ m: 0, py: 0.25, px: 0.5, borderRadius: 2, "&:hover": { bgcolor: "#FBF7F2" } }}
-                    />
-                  ))}
-                </Stack>
-              )}
-              <Button component={Link} href="/admin/collections" size="small" sx={{ alignSelf: "flex-start", mt: "auto" }}>Manage collections</Button>
-            </SideCard>
-          </Box>
-        </Stack>
+        <Gallery images={images} onChange={setImages} missing={imagesMissing} />
 
         {/* Right column: product details */}
         <Paper sx={{ p: { xs: 2, sm: 3 } }}>
@@ -521,38 +566,68 @@ export function ProductEditor({ product }: { product: AdminProductDetail | null 
             </Stack>
           ) : (
             <Stack spacing={2.5} role="tabpanel">
-              {pod ? (
-                parsedOptions.map((o) => <Typography key={o.name}><strong>{o.name}:</strong> {o.values.join(", ")}</Typography>)
-              ) : (
-                <>
-                  {options.map((o, i) => (
-                    <Box key={i} sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", sm: "160px 1fr auto" }, alignItems: "start" }}>
-                      <Box>
-                        <Label>Option name</Label>
-                        <TextField fullWidth value={o.name} placeholder={i === 0 ? "Size" : "Colour"} onChange={(e) => changeOptions(options.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} slotProps={{ htmlInput: { "aria-label": `Option ${i + 1} name` } }} />
-                      </Box>
-                      <Box>
-                        <Label>Values</Label>
-                        <TextField fullWidth value={o.valuesText} placeholder={optionExample(o.name, i)} helperText="Separate with commas" onChange={(e) => changeOptions(options.map((x, j) => (j === i ? { ...x, valuesText: e.target.value } : x)))} slotProps={{ htmlInput: { "aria-label": `Option ${i + 1} values` } }} />
-                      </Box>
-                      <Tooltip title="Remove option">
-                        <IconButton aria-label={`Remove option ${o.name || i + 1}`} color="error" onClick={() => changeOptions(options.filter((_, j) => j !== i))} sx={{ mt: { sm: 3.5 } }}><Trash2 size={18} /></IconButton>
-                      </Tooltip>
-                    </Box>
-                  ))}
-                  {options.length < MAX_OPTIONS && (
-                    <Button variant="outlined" startIcon={<Plus size={16} aria-hidden="true" />} sx={{ alignSelf: "flex-start" }} onClick={() => changeOptions([...options, { name: options.length === 0 ? "Size" : "Colour", valuesText: "" }])}>
-                      Add an option (like Size or Colour)
-                    </Button>
-                  )}
-                  {options.length === 0 && <Typography sx={{ fontSize: 14, color: "text.secondary" }}>No options: the product is sold in one version only.</Typography>}
-                  {combos > MAX_VARIANTS && <Alert severity="error">That makes {combos} combinations. Up to {MAX_VARIANTS} can be managed here.</Alert>}
-                </>
+              <Section title="Sizes available" help={pod ? undefined : colours.length ? "Tap every size this product comes in. If a colour doesn’t have one of them, untick it under that colour." : "Tap every size this product comes in."}>
+                {pod ? <Typography>{sizes.join(", ") || "One size"}</Typography> : <SizePicker values={sizes} onChange={(v) => setValues(isSizeOption, "Size", v)} />}
+              </Section>
+
+              <Section title="Size chart" help="Customers open it from “Size guide” next to the sizes.">
+                <TextField select fullWidth size="small" value={chart ? chartId : ""} onChange={(e) => setSizeChart(e.target.value)} slotProps={{ select: { displayEmpty: true }, htmlInput: { "aria-label": "Size chart" } }}>
+                  <MenuItem value="">No size chart</MenuItem>
+                  {charts.map((c) => <MenuItem key={c.id} value={c.id}>{c.title}</MenuItem>)}
+                </TextField>
+                {chartMissing.length > 0 && <Alert severity="info" sx={{ mt: 1 }}>This chart has no measurements for {chartMissing.join(", ")}.</Alert>}
+                <Button component={Link} href="/admin/size-charts" size="small" sx={{ mt: 0.5 }}>Add or edit size charts</Button>
+              </Section>
+
+              <Section title="Colours" help="Add each colour, choose its photos and tick the sizes it comes in. Click the circle to change the shade. “Only … left” shows a message for that colour; it doesn’t go down by itself when you sell one.">
+                <ColourPicker
+                  colours={colours}
+                  images={images}
+                  locked={pod}
+                  sizes={sizes}
+                  sizesOf={sizesOf}
+                  onSize={(colour, size, on) => changeRows(options, setColourSize(options, rows, at, size, colour, on))}
+                  onAdd={addColours}
+                  onRemove={removeColour}
+                  onChange={setColour}
+                  onPhotos={setImages}
+                />
+              </Section>
+
+              {others.map((o) =>
+                pod ? (
+                  <Section key={o.name} title={o.name}><Typography>{o.values.join(", ")}</Typography></Section>
+                ) : (
+                  <OtherOption
+                    key={o.name}
+                    option={o}
+                    onChange={(values) => changeOptions(options.map((x) => (x === o ? { ...x, values } : x)))}
+                    onRemove={() => changeOptions(options.filter((x) => x !== o))}
+                  />
+                ),
               )}
-              <VariantsTable rows={rows} optionNames={parsedOptions.map((o) => o.name)} lockSku={pod} onChange={setRows} />
-              <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-                Compare-at is the old price shown crossed out. Stock is for the store&apos;s main location.
-              </Typography>
+
+              {/* With colours, each colour has its own number (in its box above). */}
+              {colours.length === 0 && (
+              <Section title="Limited quantity" help="Shows a message like “Only 3 left” on the website. Leave it empty for no message.">
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                  <TextField
+                    size="small"
+                    value={limited}
+                    onChange={(e) => setLimited(limitedDigits(e.target.value))}
+                    placeholder="e.g. 3"
+                    slotProps={{ htmlInput: { "aria-label": "Limited quantity", inputMode: "numeric" } }}
+                    sx={{ width: 110 }}
+                  />
+                  {Number(limited) >= 1 && <Typography sx={{ fontSize: 14 }}>Customers see: <Box component="strong" sx={{ color: "#9A3412" }}>{limitedText(Number(limited))}</Box></Typography>}
+                </Stack>
+                <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.75 }}>This number doesn’t go down by itself when you sell one. Change it here when needed.</Typography>
+              </Section>
+              )}
+
+              <Section title="Price and stock" help="Compare-at is the old price shown crossed out. Stock is how many you really have, at the store’s main location.">
+                <VariantsTable rows={rows} optionNames={options.map((o) => o.name)} lockSku={pod} onChange={setRows} />
+              </Section>
             </Stack>
           )}
         </Paper>

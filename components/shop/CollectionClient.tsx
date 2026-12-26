@@ -21,6 +21,8 @@ import {
   type ListingState,
 } from "@/lib/products/listing";
 import { COLORS, FONTS, RADIUS } from "@/components/shop/tokens";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { bannerBackground, pageBanner, type PageBannerKey } from "@/lib/settings/page-banners";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -35,15 +37,17 @@ interface CollectionClientProps {
   source: ListingSource;
   /** Collection handle (source "collection"). */
   collectionHandle?: string;
-  /** Heading; for "all" it follows the Collection filter. */
-  title: string;
-  eyebrow?: string;
+  /** The collection's name (source "collection"). Other pages use the heading from Logo & banners. */
+  title?: string;
   /** First page from the server (Storefront product nodes), so the page doesn't refetch it. */
   initialNodes?: any[];
   initialPageInfo?: PageInfo;
 }
 
 const PAGE_SIZE = 24;
+
+/** Which banner in the dashboard (Logo & banners) belongs to each listing. */
+const BANNER: Record<ListingSource, PageBannerKey> = { all: "shop", new: "newArrivals", best: "bestSellers", collection: "collection" };
 
 /** One page of products from /api/products. */
 async function fetchListingPage(opts: {
@@ -55,7 +59,10 @@ async function fetchListingPage(opts: {
   const params = new URLSearchParams({ first: String(PAGE_SIZE) });
   if (opts.after) params.set("after", opts.after);
   if (opts.source === "collection" && opts.collectionHandle) params.set("collection", opts.collectionHandle);
-  if (opts.source === "new" || opts.source === "best") params.set("list", opts.source);
+  if (opts.source === "new" || opts.source === "best") {
+    params.set("list", opts.source);
+    params.set("chosen", "1");
+  }
   const isCollection = opts.source !== "all";
   // New arrivals / best sellers keep their own order unless the shopper picks a sort.
   if (!(isCollection && opts.source !== "collection" && opts.sort === "featured")) {
@@ -75,11 +82,13 @@ async function fetchListingPage(opts: {
 export default function CollectionClient({
   source,
   collectionHandle,
-  title,
-  eyebrow,
+  title: collectionTitle,
   initialNodes,
   initialPageInfo,
 }: CollectionClientProps) {
+  const { banners } = useSiteSettings().settings;
+  const banner = pageBanner(banners, BANNER[source]);
+  const title = collectionTitle ?? banner.title;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -249,7 +258,7 @@ export default function CollectionClient({
         style={{
           borderBottom: "1px solid rgba(30,30,30,0.1)",
           padding: "1.5rem 1rem",
-          backgroundImage: "url('/shop-header.jpg')",
+          backgroundImage: bannerBackground(banners, BANNER[source]),
           backgroundSize: "cover",
           backgroundPosition: "center",
           display: "flex",
@@ -261,9 +270,9 @@ export default function CollectionClient({
           <h1 style={{ fontFamily: FONTS.serif, fontSize: "clamp(1.9rem, 3vw, 4rem)", color: COLORS.charcoal, letterSpacing: "-0.02em", margin: 0 }}>
             {pageTitle}
           </h1>
-          {eyebrow && (
+          {banner.text && (
             <p style={{ fontFamily: FONTS.sans, fontSize: "0.75rem", letterSpacing: "0.2em", textTransform: "uppercase", color: COLORS.charcoal, margin: "0.5rem 0 0" }}>
-              {eyebrow}
+              {banner.text}
             </p>
           )}
         </div>
@@ -284,7 +293,7 @@ export default function CollectionClient({
         onClearAll={clearAll}
         productCount={status === "ready" ? finalProducts.length : -1}
         hasMore={pageInfo.hasNextPage}
-        pageFilterLabel={source === "all" ? undefined : title}
+        pageFilterLabel={source === "all" ? undefined : pageTitle}
         onClearPageFilter={source === "all" ? undefined : () => router.push("/shop")}
       />
 

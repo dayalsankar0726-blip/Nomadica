@@ -12,6 +12,7 @@ import { sizeOptions, variantForSize, type VariantLike } from "@/lib/products/si
 import { useWishlist, savePendingWishlist } from "@/components/shop/useWishlist";
 import { LoginPromptModal } from "@/components/product-detail/LoginPromptModal";
 import { COLORS, FONTS, RADIUS } from "@/components/shop/tokens";
+import { LIMITED_STYLE, limitedText } from "@/components/shop/limited";
 import { SOLD_OUT_PHOTO, SoldOutLabel } from "@/components/shop/SoldOutLabel";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -37,6 +38,9 @@ interface ColorVariant {
   createdAt?: string;
   allVariants?: any[];
   soldOut?: boolean;
+  productId?: string;
+  ownColour?: string;
+  limited?: number | null;
 }
 
 interface ProductCardProps {
@@ -103,7 +107,7 @@ export default function ProductCard({
         arr.findIndex(
           (other) =>
             other.id === v.id ||
-            (other.colorHex && v.colorHex && other.colorHex.toLowerCase() === v.colorHex.toLowerCase())
+            (!v.ownColour && other.colorHex && v.colorHex && other.colorHex.toLowerCase() === v.colorHex.toLowerCase())
         ) === idx
     );
   }, [colorVariants]);
@@ -144,7 +148,7 @@ export default function ProductCard({
   const baseDisplayName = displayName || name;
   const representativeId = representativeProduct?.id || id;
   const representativeHandle = representativeProduct?.handle || handle;
-  const currentId = activeVariant ? activeVariant.id : representativeId;
+  const currentId = activeVariant ? activeVariant.productId ?? activeVariant.id : representativeId;
   const currentName = activeVariant && hasInteracted && activeVariant.colorName !== "Original" && !baseDisplayName.toLowerCase().includes(activeVariant.colorName.toLowerCase())
     ? `${activeVariant.colorName} ${baseDisplayName}`
     : baseDisplayName;
@@ -154,7 +158,9 @@ export default function ProductCard({
   const currentImage = (mockupImage && !hasInteracted) ? mockupImage : (activeVariant ? activeVariant.image : image);
   const currentBadge = (activeVariant ? (activeVariant.badge || badge) : badge)?.trim();
   const currentHandle = activeVariant ? activeVariant.handle : representativeHandle;
-  const productHref = href || (currentHandle ? `/products/${currentHandle}` : "/shop");
+  const productHref = href || (currentHandle ? `/products/${currentHandle}${hasInteracted && activeVariant?.ownColour ? `?colour=${encodeURIComponent(activeVariant.ownColour)}` : ""}` : "/shop");
+  // For the colour on show, once it's clear which product the card stands for.
+  const limited = !showSoldOut && !activeVariant?.soldOut && (hasInteracted || effectiveVariants.every((v) => (v.productId ?? v.id) === currentId)) ? activeVariant?.limited : null;
   const sizedImage = currentImage ? getShopifyImageUrl(currentImage, 600) : "";
   const wishlisted = !!currentId && wishlist.has(currentId);
 
@@ -332,6 +338,8 @@ export default function ProductCard({
             </span>
           )}
         </div>
+
+        {!!limited && <p style={{ ...LIMITED_STYLE, margin: "0 0 0.5rem" }}>{limitedText(limited)}</p>}
 
         {/* Colour swatches: 32px tap targets */}
         {effectiveVariants.length > 0 && (

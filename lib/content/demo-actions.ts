@@ -3,7 +3,7 @@
 // What the admin's server actions do in local demo mode: the same checks, but the changes go
 // to the in-memory demo store (lib/content/demo.ts) instead of Supabase. The live website is
 // never touched; the website running on this dev server shows the demo changes.
-import { NEW_SECTION_DATA, SECTION_TYPES, parseSectionData, type SectionType } from './sections';
+import { NEW_SECTION_DATA, SECTION_TYPES, checkSection, type SectionType } from './sections';
 import { youTubeId } from './links';
 import { DEMO_ADMIN, demoStore, seedDemoSections } from './demo';
 
@@ -36,19 +36,19 @@ export function demoCreateSection(type: string): Result {
 export function demoSaveSection(id: string, data: unknown, isActive: boolean): Result {
   const row = demoStore().sections.find((s) => s.id === id);
   if (!row) return fail('This section no longer exists.');
-  const parsed = parseSectionData(row.type, data);
+  const parsed = checkSection(row.type, data, !!isActive);
   if (!parsed.ok) return fail(parsed.error);
   row.data = parsed.data;
   row.is_active = !!isActive;
   row.updated_at = new Date().toISOString();
-  return { ok: true, message: (isActive ? 'Saved and shown.' : 'Saved. It stays hidden.') + DEMO_NOTE };
+  return { ok: true, message: (isActive ? 'Saved and shown.' : 'Saved as a draft. It is not on the website.') + DEMO_NOTE };
 }
 
 export function demoSetSectionActive(id: string, isActive: boolean): Result {
   const row = demoStore().sections.find((s) => s.id === id);
   if (!row) return fail('This section no longer exists.');
   if (isActive) {
-    const parsed = parseSectionData(row.type, row.data);
+    const parsed = checkSection(row.type, row.data, true);
     if (!parsed.ok) return fail(`Open the section and finish it first: ${parsed.error}`);
   }
   row.is_active = !!isActive;

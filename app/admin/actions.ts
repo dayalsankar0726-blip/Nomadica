@@ -2,13 +2,14 @@
 // Every change made in /admin goes through these actions. Each one checks that the caller is
 // an admin, validates the input, writes as that user (so row-level security applies too) and
 // expires the cached public content so the website shows the change on its next request.
+import { withoutShopLists } from '@/lib/content/shop-lists';
 import { cookies } from 'next/headers';
 import { updateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { adminForAction, type Admin } from '@/lib/content/auth';
 import { HOME_TAG, VIDEOS_TAG } from '@/lib/content/read';
-import { DEFAULT_HOME_SECTIONS, NEW_SECTION_DATA, SECTION_TYPES, parseSectionData, type SectionType } from '@/lib/content/sections';
+import { DEFAULT_HOME_SECTIONS, NEW_SECTION_DATA, SECTION_TYPES, checkSection, type SectionType } from '@/lib/content/sections';
 import { youTubeId } from '@/lib/content/links';
 import { createServiceClient, createUserClient } from '@/lib/content/supabase-server';
 import { DEMO_COOKIE, DEMO_LOGIN, DEMO_PREVIEW_COOKIE, demoAllowed, isDemo } from '@/lib/content/demo';
@@ -20,7 +21,7 @@ import { productsBackend } from '@/lib/content/products-backend';
 import { ARTICLE_INPUT, isArticleGid } from '@/lib/content/articles';
 import { articlesBackend } from '@/lib/content/articles-backend';
 
-export type ActionResult = { ok: true; message?: string; id?: string } | { ok: false; error: string };
+export type ActionResult = { ok: true; message?: string; id?: string; /** Saved, but not all of it; `message` says what. */ warning?: boolean } | { ok: false; error: string };
 
 const fail = (error: string): ActionResult => ({ ok: false, error });
 const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
@@ -86,7 +87,7 @@ export async function saveSection(id: string, data: unknown, isActive: boolean):
   if ('error' in w) return fail(w.error);
   const { data: row } = await w.db.from('sections').select('type').eq('id', id).maybeSingle();
   if (!row) return fail('This section no longer exists.');
-  const parsed = parseSectionData(row.type, data);
+  const parsed = checkSection(row.type, data, !!isActive);
   if (!parsed.ok) return fail(parsed.error);
   const { error } = await w.db
     .from('sections')
@@ -94,7 +95,7 @@ export async function saveSection(id: string, data: unknown, isActive: boolean):
     .eq('id', id);
   if (error) return fail('Could not save. Try again.');
   updateTag(HOME_TAG);
-  return { ok: true, message: isActive ? 'Saved. It is live on the website now.' : 'Saved. It stays hidden until you show it.' };
+  return { ok: true, message: isActive ? 'Saved. It is live on the website now.' : 'Saved as a draft. It is not on the website.' };
 }
 
 export async function setSectionActive(id: string, isActive: boolean): Promise<ActionResult> {
@@ -106,7 +107,7 @@ export async function setSectionActive(id: string, isActive: boolean): Promise<A
     // Never show a section whose content isn't complete.
     const { data: row } = await w.db.from('sections').select('type, data').eq('id', id).maybeSingle();
     if (!row) return fail('This section no longer exists.');
-    const parsed = parseSectionData(row.type, row.data);
+    const parsed = checkSection(row.type, row.data, true);
     if (!parsed.ok) return fail(`Open the section and finish it first: ${parsed.error}`);
   }
   const { error } = await w.db.from('sections').update({ is_active: !!isActive, updated_by: w.admin.userId }).eq('id', id);
@@ -356,7 +357,7 @@ export async function listCollectionOptions(): Promise<{ handle: string; title: 
   const backend = await collectionsBackend();
   if (!backend) return null;
   try {
-    return (await backend.list()).map(({ handle, title }) => ({ handle, title }));
+    return withoutShopLists(await backend.list()).map(({ handle, title }) => ({ handle, title }));
   } catch (err) {
     console.error('Could not list collections:', err);
     return null;
@@ -379,7 +380,8 @@ export async function saveProduct(id: string | null, input: unknown): Promise<Ac
   try {
     const before = id === null ? null : await backend.get(id);
     if (id !== null && !before) return fail('This product no longer exists in Shopify.');
-    let input = parsed.data;
+    // Which pages show it is chosen on those pages, so saving the product never changes that.
+    let input = { ...parsed.data, published: parsed.data.published ?? before?.published ?? true, collectionIds: before?.collectionIds ?? [] };
     if (before && isPrintOnDemand(before)) {
       // Print-on-demand products: sizes, colours and SKUs stay exactly as the print app set them.
       const edits = new Map(input.variants.filter((v) => v.id).map((v) => [v.id, v]));
@@ -394,7 +396,8 @@ export async function saveProduct(id: string | null, input: unknown): Promise<Ac
     }
     const r = await backend.save(before, input);
     if ('error' in r) return fail(r.error);
-    return { ok: true, id: r.id, message: `${before ? 'Saved' : 'Product created'} in Shopify. It shows in Shopify Admin straight away.${note}` };
+    if (r.warning) return { ok: true, id: r.id, warning: true, message: `Saved, but ${r.warning}` };
+    return { ok: true, id: r.id, message: `${before ? 'Saved.' : 'Product added. To show it to customers, select it on Home, Shop All, New Arrivals, Best Sellers or a collection.'}${note}` };
   } catch (err) {
     return shopifyFailure(err);
   }
@@ -429,20 +432,6 @@ export async function deleteProduct(id: string, typedTitle: string): Promise<Act
     return 'error' in r ? fail(r.error) : { ok: true };
   } catch (err) {
     return shopifyFailure(err);
-  }
-}
-
-/** Collections (id and title) for the product editor. */
-export async function listCollectionsForProducts(): Promise<{ id: string; title: string }[] | null> {
-  const admin = await adminForAction();
-  if ('error' in admin) return null;
-  const backend = await collectionsBackend();
-  if (!backend) return null;
-  try {
-    return (await backend.list()).filter((c) => c.kind === 'manual').map(({ id, title }) => ({ id, title }));
-  } catch (err) {
-    console.error('Could not list collections:', err);
-    return null;
   }
 }
 

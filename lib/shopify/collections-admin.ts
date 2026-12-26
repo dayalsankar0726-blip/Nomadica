@@ -90,13 +90,25 @@ export class ShopifyCollectionsAdmin {
           productsCount { count }
           ruleSet { appliedDisjunctively rules { column relation condition } }
           resourcePublicationsCount { count }
-          products(first: ${MAX_PRODUCTS}) { nodes { ${PRODUCT_FIELDS} } }
+          products(first: ${MAX_PRODUCTS}) { pageInfo { hasNextPage endCursor } nodes { ${PRODUCT_FIELDS} } }
         }
       }`,
       { id },
     );
     const c = data.collection as Json | null;
     if (!c) return null;
+    const products: Json[] = [...(c.products?.nodes ?? [])];
+    let page = c.products?.pageInfo as Json | undefined;
+    for (let i = 0; !c.ruleSet && page?.hasNextPage && i < 5; i++) {
+      const next: Json = await this.client.request(
+        `query AdminCollectionProducts($id: ID!, $after: String) {
+          collection(id: $id) { products(first: ${MAX_PRODUCTS}, after: $after) { pageInfo { hasNextPage endCursor } nodes { ${PRODUCT_FIELDS} } } }
+        }`,
+        { id, after: page.endCursor },
+      );
+      products.push(...((next.collection?.products?.nodes ?? []) as Json[]));
+      page = next.collection?.products?.pageInfo;
+    }
     const rules = (c.ruleSet?.rules ?? []) as Json[];
     const tagOnly = rules.every((r) => r.column === 'TAG' && r.relation === 'EQUALS');
     const count = c.productsCount?.count ?? 0;
@@ -112,10 +124,10 @@ export class ShopifyCollectionsAdmin {
       published: (c.resourcePublicationsCount?.count ?? 0) > 0,
       kind,
       updatedAt: c.updatedAt,
-      products: kind === 'manual' ? (c.products?.nodes ?? []).map(toProduct) : [],
+      products: kind === 'manual' ? products.map(toProduct) : [],
       tagRules: tagOnly ? rules.map((r) => ({ tag: String(r.condition) })) : [],
       matchAll: !c.ruleSet?.appliedDisjunctively,
-      membershipEditableHere: kind === 'smart' ? tagOnly : count <= MAX_PRODUCTS,
+      membershipEditableHere: kind === 'smart' ? tagOnly : !page?.hasNextPage,
     };
   }
 

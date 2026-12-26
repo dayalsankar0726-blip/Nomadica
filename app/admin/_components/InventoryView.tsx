@@ -94,7 +94,7 @@ export function InventoryView({ items, more, soldOut }: { items: InventoryItem[]
         </Stack>
 
         {items.length === 0 ? (
-          <Alert severity="info">There are no products in Shopify yet. Add one in Shop All first.</Alert>
+          <Alert severity="info">There are no products in Shopify yet. Add one in Products first.</Alert>
         ) : rows.length === 0 ? (
           <Alert severity="info">{q ? `No product here matches “${query.trim()}”.` : "No products here right now."}</Alert>
         ) : (

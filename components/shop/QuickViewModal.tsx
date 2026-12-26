@@ -16,7 +16,7 @@ export default function QuickViewModal({ product, onClose }: { product: any, onC
       arr.findIndex(
         (other: any) =>
           other.id === v.id ||
-          (other.colorHex && v.colorHex && other.colorHex.toLowerCase() === v.colorHex.toLowerCase())
+          (!v.ownColour && other.colorHex && v.colorHex && other.colorHex.toLowerCase() === v.colorHex.toLowerCase())
       ) === idx
   );
   const colorVariants = uniqueColorVariants;

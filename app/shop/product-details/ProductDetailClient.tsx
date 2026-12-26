@@ -3,7 +3,8 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { compareAtPrice, discountPercent, formatINR } from "@/lib/pricing";
 import { sizeOptions, variantForSize } from "@/lib/products/sizes";
-import { sizeChartFor } from "@/lib/products/sizeChart";
+import { TEE_CHART_ID, automaticChartId, sizeChartFor, type SizeChart } from "@/lib/products/sizeChart";
+import { detailsOf, limitedFor, ownColours, photosForColour, type OwnColour } from "@/lib/products/details";
 import { mapProductNode } from "@/lib/products/listing";
 import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { api } from "@/components/api/api";
@@ -40,6 +41,22 @@ interface ProductDetailClientProps {
   initialMockupLookup?: Record<string, any>;
   /** Shopify's related products for "You may also like". */
   initialRelated?: any[];
+  /** The store's size charts. */
+  sizeCharts?: SizeChart[];
+  /** Colour from the address (?colour=White). */
+  initialColour?: string;
+}
+
+/** The colours to choose from inside a product; none when it comes in just one. */
+function colourChoices(raw: any): OwnColour[] {
+  const own = ownColours(raw);
+  return own.length > 1 ? own : [];
+}
+
+/** The colour to open with: the wanted one, else the first in stock. */
+function startColour(raw: any, wanted?: string): string | null {
+  const own = colourChoices(raw);
+  return (own.find((c) => c.name.toLowerCase() === wanted?.trim().toLowerCase()) ?? own.find((c) => c.available) ?? own[0])?.name ?? null;
 }
 
 /** Product photos with the store's lifestyle mockup (if any) first. */
@@ -54,7 +71,7 @@ function photosOf(raw: any, mapped: ProductDetails, lookup: Record<string, any>)
 const sameId = (a?: string, b?: string) =>
   !!a && !!b && (a === b || (String(a).replace(/\D/g, "") !== "" && String(a).replace(/\D/g, "") === String(b).replace(/\D/g, "")));
 
-export default function ProductDetailClient({ initialProduct, initialAllEdges = [], initialMockupLookup = {}, initialRelated = [] }: ProductDetailClientProps) {
+export default function ProductDetailClient({ initialProduct, initialAllEdges = [], initialMockupLookup = {}, initialRelated = [], sizeCharts, initialColour }: ProductDetailClientProps) {
   const { policy } = useSiteSettings();
   const router = useRouter();
   const wishlist = useWishlist();
@@ -68,8 +85,13 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
   }, [initialProduct, lookup, groupName]);
 
   const [product, setProduct] = useState<ProductDetails>(initial.product);
-  const [variants, setVariants] = useState<any[]>(() => initialProduct?.variants?.edges?.map((e: any) => e.node) || []);
-  const [selectedImage, setSelectedImage] = useState(initial.hasMockup ? 1 : 0);
+  // The Shopify product on screen, and the chosen colour when it comes in several.
+  const [raw, setRaw] = useState<any>(initialProduct);
+  const [colour, setColour] = useState<string | null>(() => startColour(initialProduct, initialColour));
+  const choices = useMemo(() => colourChoices(raw), [raw]);
+  const chosen = choices.find((c) => c.name === colour);
+  const variants = useMemo<any[]>(() => (chosen ? chosen.variants : raw?.variants?.edges ?? []).map((e: any) => e.node), [chosen, raw]);
+  const [selectedImage, setSelectedImage] = useState(initial.hasMockup && !colour ? 1 : 0);
   const [knownNodes, setKnownNodes] = useState<any[]>(() => initialAllEdges.map((e: any) => e.node || e));
   const colorVariations = useMemo(() => computeVariations(initialProduct, initialAllEdges, lookup), [initialProduct, initialAllEdges, lookup]);
 
@@ -98,36 +120,52 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
     setAddError("");
   };
 
-  const uniqueColorVariations = useMemo(
-    () =>
-      colorVariations.filter(
+  const uniqueColorVariations = useMemo(() => {
+    // This product's own colours first, then other products of the same design.
+    const inside = choices.map((c) => ({ id: `${raw.id}#${c.name}`, ownColour: c.name, colorName: c.name, colorHex: c.hex, image: c.image, handle: raw.handle }));
+    const others = inside.length > 0 ? colorVariations.filter((v: any) => !sameId(v.id, raw.id)) : colorVariations;
+    return [
+      ...inside,
+      ...others.filter(
         (v: any, idx: number, arr: any[]) =>
           arr.findIndex((o: any) => o.id === v.id || (o.colorHex && v.colorHex && o.colorHex.toLowerCase() === v.colorHex.toLowerCase())) === idx,
       ),
-    [colorVariations],
-  );
+    ];
+  }, [colorVariations, choices, raw]);
 
   const isVariantActive = useCallback(
-    (v: any) => !!v && (sameId(v.id, product.id) || (!!v.handle && !!product.handle && v.handle.toLowerCase() === product.handle.toLowerCase())),
-    [product.id, product.handle],
+    (v: any) => (v?.ownColour ? v.ownColour === colour : !!v && (sameId(v.id, product.id) || (!!v.handle && !!product.handle && v.handle.toLowerCase() === product.handle.toLowerCase()))),
+    [product.id, product.handle, colour],
   );
   const activeVariant = uniqueColorVariations.find(isVariantActive) || uniqueColorVariations[0];
 
   // Price of the chosen size; the first variant's until a size is chosen.
-  const selectedVariant = chosenSize ? (variantForSize(variants, chosenSize) as any) : null;
+  const selectedVariant = chosenSize ? (variantForSize(variants, chosenSize) as any) : chosen ? variants[0] : null;
   const price = parseFloat(selectedVariant?.price?.amount ?? "") || product.price;
   const wasPrice = compareAtPrice(price, selectedVariant ? selectedVariant.compareAtPrice?.amount : product.originalPrice);
   const percentOff = discountPercent(price, wasPrice);
-  const sizeChart = sizeChartFor(product);
+  const details = useMemo(() => detailsOf(raw), [raw]);
+  const sizeChart = sizeChartFor(product, details.sizeChart, sizeCharts);
+  const limited = soldOut ? null : limitedFor(details, chosen?.name ?? ownColours(raw)[0]?.name);
+  const maxQuantity = Math.min(limited ?? MAX_QUANTITY, MAX_QUANTITY);
+  // The chosen colour's photos; its own size photo first when no photos were picked for it.
+  const galleryImages = useMemo(() => {
+    if (!chosen) return product.images;
+    if (Object.keys(details.photos).length > 0) return photosForColour(raw, chosen.name);
+    return chosen.image ? [chosen.image, ...product.images.filter((img) => img !== chosen.image)] : product.images;
+  }, [chosen, details, raw, product.images]);
 
   /** Shows another colour (another Shopify product in the same group) without a page load. */
   const showColour = useCallback(
-    (raw: any) => {
-      const mapped = mapRawProduct(raw);
-      const photos = photosOf(raw, mapped, lookup);
+    (next: any) => {
+      const mapped = mapRawProduct(next);
+      const photos = photosOf(next, mapped, lookup);
+      const first = startColour(next);
+      setRaw(next);
+      setColour(first);
+      setQuantity(1);
       setProduct((prev) => ({ ...mapped, name: prev.name, images: photos.images }));
-      setVariants(raw.variants?.edges?.map((e: any) => e.node) || []);
-      setSelectedImage(photos.hasMockup ? 1 : 0);
+      setSelectedImage(photos.hasMockup && !first ? 1 : 0);
       setAddError("");
       setAddedMessage("");
     },
@@ -138,6 +176,15 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
     setHoveredColorImage(null);
     setHoveredSwatchId(null);
     if (isVariantActive(v)) return;
+    if (v.ownColour) {
+      window.history.replaceState(null, "", `/products/${raw.handle}?colour=${encodeURIComponent(v.ownColour)}`);
+      setColour(v.ownColour);
+      setQuantity(1); // The next colour may have fewer left.
+      setSelectedImage(0);
+      setAddError("");
+      setAddedMessage("");
+      return;
+    }
     if (v.handle) window.history.replaceState(null, "", `/products/${v.handle}`);
     const node = knownNodes.find((p: any) => sameId(p.id, v.id) || (v.handle && p.handle?.toLowerCase() === v.handle.toLowerCase()));
     if (node) {
@@ -160,7 +207,7 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
   useEffect(() => {
     const onPop = () => {
       const handle = window.location.pathname.match(/\/products\/([^/?#]+)/)?.[1];
-      const v = handle ? uniqueColorVariations.find((c: any) => c.handle === handle) : undefined;
+      const v = handle ? uniqueColorVariations.find((c: any) => !c.ownColour && c.handle === handle) : undefined;
       if (v) handleColorSelect(v);
     };
     window.addEventListener("popstate", onPop);
@@ -206,15 +253,15 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
       setAddError(sizes.length > 0 ? "This size is sold out. Please choose another size." : "This product is sold out.");
       return false;
     }
-    const qty = Math.min(Math.max(quantity, 1), MAX_QUANTITY);
+    const qty = Math.min(Math.max(quantity, 1), maxQuantity);
     setCartAdding(true);
     const line = {
       merchandiseId: variant.id,
       quantity: qty,
-      title: chosenSize || variant.title || "",
+      title: (chosen && variant.title) || chosenSize || variant.title || "",
       price,
       productTitle: product.name,
-      image: activeVariant?.image || product.images[initial.hasMockup ? 1 : 0] || product.images[0] || "",
+      image: (chosen && galleryImages[0]) || activeVariant?.image || product.images[initial.hasMockup ? 1 : 0] || product.images[0] || "",
     };
     try {
       const cartId = localStorage.getItem("nomadica_cart_id");
@@ -255,7 +302,6 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
   }, [initialRelated, lookup, initialProduct.id, groupName]);
 
   const productPath = `/products/${product.handle ?? ""}`;
-  const galleryImages = product.images;
 
   return (
     <div className={styles.page}>
@@ -282,7 +328,7 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
         </div>
 
         <div className={styles.details}>
-          <ProductInfoHeader product={product} price={price} markupPrice={wasPrice} markupDiscount={percentOff} />
+          <ProductInfoHeader product={product} price={price} markupPrice={wasPrice} markupDiscount={percentOff} limited={limited} />
 
           <SizeColorSelector
             product={product}
@@ -304,6 +350,7 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
             ref={addButtonRef}
             quantity={quantity}
             setQuantity={setQuantity}
+            max={maxQuantity}
             cartAdding={cartAdding}
             soldOut={soldOut}
             addError={addError}
@@ -318,7 +365,7 @@ export default function ProductDetailClient({ initialProduct, initialAllEdges = 
 
           <TrustBadges freeShippingFrom={formatINR(policy.freeShippingThreshold)} />
 
-          <ProductAccordions product={product} isTee={!!sizeChart} />
+          <ProductAccordions product={product} isTee={automaticChartId(product) === TEE_CHART_ID} />
         </div>
       </div>
 

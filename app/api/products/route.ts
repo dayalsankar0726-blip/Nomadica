@@ -6,7 +6,8 @@
 //   &sort=PRICE&reverse=true   Shopify sort key
 //   &query=linen         Shopify product search
 //   &collection=<handle> products of one collection
-//   &list=new|best       new arrivals / best sellers (store collection if any, else Shopify's sort)
+//   &list=new|best       new arrivals / best sellers (products chosen in the dashboard, else Shopify's sort)
+//   &chosen=1            with list: only the chosen products, empty when none (the Shop pages and Home rows)
 //   ?ids=<id>,<id>       hand-picked products, in this order (home page sections)
 import { NextResponse, NextRequest } from 'next/server';
 import { fetchProductPage, fetchProductsByIds, type ListingKind } from '@/lib/shopify/products';
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest) {
       query: query || undefined,
       collection: searchParams.get('collection') || undefined,
       list: list === 'new' || list === 'best' ? (list as ListingKind) : undefined,
+      chosenOnly: searchParams.get('chosen') === '1',
     });
     return NextResponse.json(page);
   } catch (error) {

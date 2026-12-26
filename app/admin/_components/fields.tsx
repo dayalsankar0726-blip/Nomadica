@@ -89,8 +89,12 @@ export function useImageUpload(onUploaded: (url: string) => void) {
 }
 
 /** Picks an image from the computer, uploads it to the site's image storage and keeps its URL. */
-export function ImageField({ label, value, onChange, help, optional }: {
+export function ImageField({ label, value, onChange, help, optional, builtIn, fit = "cover" }: {
   label: string; value: string; onChange: (v: string) => void; help?: string; optional?: boolean;
+  /** Picture the website uses while nothing is uploaded; shown as the preview. */
+  builtIn?: string;
+  /** "contain" shows the whole picture (logos); "cover" fills the box. */
+  fit?: "cover" | "contain";
 }) {
   const input = useRef<HTMLInputElement>(null);
   const { upload, busy, status } = useImageUpload(onChange);
@@ -105,9 +109,9 @@ export function ImageField({ label, value, onChange, help, optional }: {
             bgcolor: "action.hover", display: "grid", placeItems: "center", color: "text.secondary",
           }}
         >
-          {value
+          {value || builtIn
             ? // eslint-disable-next-line @next/next/no-img-element
-              <img src={value} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <img src={value || builtIn} alt="" style={{ width: "100%", height: "100%", objectFit: fit }} />
             : <ImageIcon size={24} aria-hidden="true" />}
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
@@ -124,9 +128,9 @@ export function ImageField({ label, value, onChange, help, optional }: {
             }}
           />
           <Button variant="outlined" disabled={busy} onClick={() => input.current?.click()}>
-            {busy ? "Uploading…" : value ? "Replace image" : "Upload image"}
+            {busy ? "Uploading…" : value || builtIn ? "Replace image" : "Upload image"}
           </Button>
-          {value && optional && <Button color="error" onClick={() => onChange("")}>Remove</Button>}
+          {value && optional && <Button color="error" onClick={() => onChange("")}>{builtIn ? "Use original" : "Remove"}</Button>}
         </Stack>
       </Stack>
       {status && <Typography role="status" sx={{ fontSize: 14, mt: 1 }} color={busy ? "text.secondary" : "error"}>{status}</Typography>}

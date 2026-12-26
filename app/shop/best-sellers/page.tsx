@@ -9,7 +9,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 export default function BestSellersPage() {
   return (
     <Suspense fallback={<PageLoader />}>
-      <CollectionClient source="best" title="Best Sellers" eyebrow="Most loved" />
+      <CollectionClient source="best" />
     </Suspense>
   );
 }

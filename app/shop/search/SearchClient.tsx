@@ -9,6 +9,8 @@ import { api } from "@/components/api/api";
 import { groupProducts } from "@/utils/productGroup";
 import { mapProductNode, pluralize, toShopifyQuery } from "@/lib/products/listing";
 import { COLORS, FONTS, RADIUS, srOnly } from "@/components/shop/tokens";
+import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
+import { bannerBackground, pageBanner } from "@/lib/settings/page-banners";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -193,6 +195,8 @@ export default function SearchClient() {
     textDecoration: "none",
   } as const;
 
+  const { banners } = useSiteSettings().settings;
+  const banner = pageBanner(banners, "search");
   const collectionChips = collections.length > 0 && (
     <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", justifyContent: "center" }}>
       {collections.map((c) => (
@@ -210,7 +214,7 @@ export default function SearchClient() {
           minHeight: "30vh",
           borderBottom: "1px solid rgba(30,30,30,0.1)",
           padding: "2.5rem 1rem 2rem",
-          backgroundImage: "url('/shop-header.jpg')",
+          backgroundImage: bannerBackground(banners, "search"),
           backgroundSize: "cover",
           backgroundPosition: "center",
           display: "flex",
@@ -221,7 +225,7 @@ export default function SearchClient() {
       >
         <div style={{ width: "100%", maxWidth: "700px", margin: "0 auto" }}>
           <h1 style={{ fontFamily: FONTS.serif, fontSize: "clamp(1.75rem, 4vw, 3rem)", fontWeight: 600, color: COLORS.charcoal, textAlign: "center", marginBottom: "1.25rem", letterSpacing: "-0.02em" }}>
-            What are you looking for?
+            {banner.title}
           </h1>
           <form
             role="search"

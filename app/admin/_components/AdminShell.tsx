@@ -8,8 +8,8 @@ import {
   Alert, Avatar, Box, Button, Chip, Divider, Drawer, IconButton, InputBase, ListItemIcon, Menu, MenuItem, Stack, Typography,
 } from "@mui/material";
 import {
-  Boxes, Building2, CalendarDays, CircleHelp, Clapperboard, ExternalLink, FileText, KeyRound, ListTree, LayoutDashboard, LayoutGrid, LogOut, Menu as MenuIcon, Newspaper, Package,
-  PanelsTopLeft, ReceiptText, Search, Settings, ShoppingBag, Sparkles, Star, TrendingUp, UserRound, Users,
+  Boxes, Building2, CalendarDays, CircleHelp, Clapperboard, ExternalLink, FileText, Image as ImageIcon, KeyRound, ListTree, LayoutDashboard, LayoutGrid, LogOut, Menu as MenuIcon, Newspaper, Package,
+  PanelsTopLeft, ReceiptText, Ruler, Search, Settings, ShoppingBag, Sparkles, Star, TrendingUp, UserRound, Users,
 } from "lucide-react";
 import { signOut } from "../actions";
 import { DemoContext } from "./DemoContext";
@@ -30,7 +30,8 @@ type NavGroup = { title: string; items: NavItem[] };
 const under = (...prefixes: string[]) => (p: string) => prefixes.some((x) => p === x || p.startsWith(`${x}/`));
 
 // The "Website" group follows the website's header menu: Home, Shop (with its 4 pages),
-// Journal, Inspiration and About. Keep the names the same as on the website.
+// Journal, Inspiration and About. Keep the names the same as on the website. Products are added
+// under "Store"; the website pages only choose which of them to show.
 function navGroups(isOwner: boolean): NavGroup[] {
   return [
     {
@@ -38,7 +39,9 @@ function navGroups(isOwner: boolean): NavGroup[] {
       items: [
         { href: "/admin", label: "Dashboard", icon: LayoutDashboard, match: (p) => p === "/admin" },
         { href: "/admin/orders", label: "Orders", icon: ReceiptText, match: under("/admin/orders") },
+        { href: "/admin/products", label: "Products", icon: Package, match: under("/admin/products") },
         { href: "/admin/inventory", label: "Inventory", icon: Boxes, match: under("/admin/inventory") },
+        { href: "/admin/size-charts", label: "Size charts", icon: Ruler, match: under("/admin/size-charts") },
         { href: "/admin/customers", label: "Customers", icon: UserRound, match: under("/admin/customers") },
       ],
     },
@@ -47,12 +50,12 @@ function navGroups(isOwner: boolean): NavGroup[] {
       items: [
         { href: "/admin/home-page", label: "Home", icon: PanelsTopLeft, match: under("/admin/home-page", "/admin/sections") },
         {
-          href: "/admin/products",
+          href: "/admin/shop/shop-all",
           label: "Shop",
           icon: ShoppingBag,
           match: () => false,
           children: [
-            { href: "/admin/products", label: "Shop All", icon: Package, match: under("/admin/products") },
+            { href: "/admin/shop/shop-all", label: "Shop All", icon: ShoppingBag, match: under("/admin/shop/shop-all") },
             { href: "/admin/shop/new-arrivals", label: "New Arrivals", icon: Star, match: under("/admin/shop/new-arrivals") },
             { href: "/admin/shop/best-sellers", label: "Best Sellers", icon: TrendingUp, match: under("/admin/shop/best-sellers") },
             { href: "/admin/collections", label: "Collections", icon: LayoutGrid, match: under("/admin/collections") },
@@ -68,6 +71,7 @@ function navGroups(isOwner: boolean): NavGroup[] {
       items: [
         { href: "/admin/pages", label: "Help & policy pages", icon: FileText, match: (p) => under("/admin/pages", "/admin/policies")(p) && !under("/admin/pages/about")(p) },
         { href: "/admin/menus", label: "Menus", icon: ListTree, match: under("/admin/menus") },
+        { href: "/admin/appearance", label: "Logo & banners", icon: ImageIcon, match: under("/admin/appearance") },
         { href: "/admin/website-details", label: "Website details", icon: Building2, match: under("/admin/website-details") },
       ],
     },

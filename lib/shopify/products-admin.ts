@@ -9,6 +9,7 @@
 // always sends everything the product has, including existing variant and image ids.
 // Not yet checked against a live store: the `files: [{ id }]` form for keeping existing
 // images and `variantsCount`. Test both on the first real save.
+import { DETAILS_KEY, DETAILS_NAMESPACE, detailsOf, isColourOption, photoKey, type StoredDetails } from '@/lib/products/details';
 import type { ShopifyAdminClient } from './client';
 import { textToHtml } from '@/lib/content/collections';
 import { STALE_STOCK, type InventoryItem, type StockChange, type StockRow } from '@/lib/content/inventory';
@@ -18,6 +19,9 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 type UserError = { field?: string[] | null; message: string };
 
 const DEFAULT_OPTION = { name: 'Title', value: 'Default Title' };
+
+/** The metafield's definition (which lets the website read it) is made once. */
+let detailsReadable = false;
 
 const firstError = (errors: UserError[] | undefined) => (errors?.length ? errors.map((e) => e.message).join(' ') : null);
 
@@ -59,6 +63,20 @@ export class ShopifyProductsAdmin {
     }));
   }
 
+  /** The ids of the collections each product is in, asked for in small groups to stay within Shopify's limits. */
+  async collectionsOf(ids: string[]): Promise<Record<string, string[]>> {
+    const groups: string[][] = [];
+    for (let i = 0; i < ids.length; i += 25) groups.push(ids.slice(i, i + 25));
+    const pages = await Promise.all(
+      groups.map((group) =>
+        this.client.request(`query AdminProductCollections($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id collections(first: 20) { nodes { id } } } } }`, { ids: group }) as Promise<Json>,
+      ),
+    );
+    return Object.fromEntries(
+      pages.flatMap((d) => (d.nodes as (Json | null)[]).filter((n): n is Json => !!n?.id).map((n) => [n.id, ((n.collections?.nodes ?? []) as Json[]).map((c) => c.id as string)])),
+    );
+  }
+
   async get(id: string): Promise<AdminProductDetail | null> {
     const data: Json = await this.client.request(
       `query AdminProductDetail($id: ID!) {
@@ -70,6 +88,7 @@ export class ShopifyProductsAdmin {
             nodes { id price compareAtPrice sku inventoryQuantity selectedOptions { name value } inventoryItem { id } }
           }
           collections(first: 250) { nodes { id } }
+          detailsField: metafield(namespace: "${DETAILS_NAMESPACE}", key: "${DETAILS_KEY}") { value }
           resourcePublicationsCount { count }
         }
       }`,
@@ -77,6 +96,7 @@ export class ShopifyProductsAdmin {
     );
     const p = data.product as Json | null;
     if (!p) return null;
+    const details = detailsOf(p);
     const rawOptions = (p.options ?? []) as Json[];
     const isDefault =
       rawOptions.length === 1 && rawOptions[0].name === DEFAULT_OPTION.name && rawOptions[0].optionValues?.[0]?.name === DEFAULT_OPTION.value;
@@ -101,25 +121,35 @@ export class ShopifyProductsAdmin {
       tags: p.tags ?? [],
       images: (p.media?.nodes ?? [])
         .filter((m: Json) => m.image?.url)
-        .map((m: Json) => ({ id: m.id, url: m.image.url, alt: m.image.altText ?? '' })),
+        .map((m: Json) => ({ id: m.id, url: m.image.url, alt: m.image.altText ?? '', ...(details.photos[photoKey(m.id)] ? { colour: details.photos[photoKey(m.id)] } : {}) })),
       options,
       variants,
       collectionIds: (p.collections?.nodes ?? []).map((c: Json) => c.id),
       published: (p.resourcePublicationsCount?.count ?? 0) > 0,
+      colours: details.colours,
+      sizeChart: details.sizeChart,
+      limited: details.limited,
       updatedAt: p.updatedAt,
       createdAt: p.createdAt,
     };
   }
 
   /** Creates (before = null) or updates a product. Returns its id. */
-  async save(before: AdminProductDetail | null, input: ProductInput): Promise<{ id: string } | { error: string }> {
+  async save(before: AdminProductDetail | null, input: ProductInput): Promise<{ id: string; warning?: string } | { error: string }> {
     const locationId = await this.mainLocation();
     const hasOptions = input.options.length > 0;
     const productOptions = hasOptions
       ? input.options.map((o, i) => ({ name: o.name, position: i + 1, values: o.values.map((name) => ({ name })) }))
       : [{ name: DEFAULT_OPTION.name, position: 1, values: [{ name: DEFAULT_OPTION.value }] }];
 
+    const asFile = (img: ProductInput['images'][number]) => (img.id ? { id: img.id, alt: img.alt } : { originalSource: img.url, alt: img.alt, contentType: 'IMAGE' });
+    // Each colour's first photo becomes its sizes' own photo, so bags and orders show the right colour.
+    const colourAt = input.options.findIndex((o) => isColourOption(o.name));
+    const photoOf = (row: ProductInput['variants'][number]) =>
+      colourAt < 0 ? undefined : input.images.find((img) => img.colour?.toLowerCase() === row.options[colourAt]?.toLowerCase());
+
     const variants = input.variants.map((row) => ({
+      ...(photoOf(row) ? { file: asFile(photoOf(row)!) } : {}),
       ...(row.id ? { id: row.id } : {}),
       optionValues: hasOptions
         ? row.options.map((name, i) => ({ optionName: input.options[i].name, name }))
@@ -139,7 +169,7 @@ export class ShopifyProductsAdmin {
       tags: input.tags,
       productOptions,
       variants,
-      files: input.images.map((img) => (img.id ? { id: img.id, alt: img.alt } : { originalSource: img.url, alt: img.alt, contentType: 'IMAGE' })),
+      files: input.images.map(asFile),
     };
     if (!before || input.descriptionChanged) productInput.descriptionHtml = textToHtml(input.description);
     // Collections are a synced list: only send them when they changed, so automatic (smart)
@@ -150,7 +180,7 @@ export class ShopifyProductsAdmin {
     const data: Json = await this.client.request(
       `mutation ProductSave($input: ProductSetInput!, $identifier: ProductSetIdentifiers) {
         productSet(input: $input, identifier: $identifier, synchronous: true) {
-          product { id }
+          product { id media(first: 50) { nodes { id } } }
           userErrors { field message }
         }
       }`,
@@ -172,11 +202,47 @@ export class ShopifyProductsAdmin {
       }
     }
 
+    // From here the product exists, so a problem is a warning: an error would invite adding it twice.
+    const warnings: string[] = [];
+    // New photos only get their id now, in the order they were sent.
+    const mediaIds = ((data.productSet.product.media?.nodes ?? []) as Json[]).map((m) => m.id as string);
+    const detailsError = await this.saveDetails(id, {
+      colours: input.colours,
+      photos: Object.fromEntries(input.images.flatMap((img, i) => {
+        const mediaId = img.id ?? mediaIds[i];
+        return img.colour && mediaId ? [[photoKey(mediaId), img.colour]] : [];
+      })),
+      ...(input.sizeChart !== undefined ? { sizeChart: input.sizeChart } : {}),
+      limited: input.limited,
+    });
+    if (detailsError) warnings.push(`the colours, size chart and “Only … left” weren’t saved: ${detailsError}`);
+
     if (!before || before.published !== input.published) {
       const r = await this.setPublished(id, input.published);
-      if ('error' in r) return { error: `Saved, but showing or hiding it failed: ${r.error}` };
+      if ('error' in r) warnings.push(`showing or hiding it failed: ${r.error}`);
     }
-    return { id };
+    return warnings.length ? { id, warning: warnings.join(' Also, ') } : { id };
+  }
+
+  /** Colours, size chart and "Only … left", in one metafield the website is allowed to read. */
+  private async saveDetails(ownerId: string, details: StoredDetails): Promise<string | null> {
+    if (!detailsReadable) {
+      const made: Json = await this.client.request(
+        `mutation DetailsDefinition($definition: MetafieldDefinitionInput!) {
+          metafieldDefinitionCreate(definition: $definition) { createdDefinition { id } userErrors { code message } }
+        }`,
+        { definition: { name: 'Nomadica product details', namespace: DETAILS_NAMESPACE, key: DETAILS_KEY, type: 'json', ownerType: 'PRODUCT', access: { storefront: 'PUBLIC_READ' } } },
+      );
+      const problems = (made.metafieldDefinitionCreate.userErrors as Json[]).filter((e) => e.code !== 'TAKEN');
+      if (problems.length) return problems.map((e) => e.message).join(' ');
+      detailsReadable = true;
+    }
+    // Set on its own: sent with the product, Shopify would delete the product's other metafields.
+    const data: Json = await this.client.request(
+      `mutation SaveDetails($metafields: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $metafields) { userErrors { field message } } }`,
+      { metafields: [{ ownerId, namespace: DETAILS_NAMESPACE, key: DETAILS_KEY, type: 'json', value: JSON.stringify(details) }] },
+    );
+    return firstError(data.metafieldsSet.userErrors);
   }
 
   async setPublished(id: string, published: boolean): Promise<{ ok: true } | { error: string }> {

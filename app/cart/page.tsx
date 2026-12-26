@@ -34,7 +34,7 @@ type CartLine = {
     selectedOptions?: Array<{ name?: string; value?: string }>;
     price?: { amount?: string };
     compareAtPrice?: { amount?: string } | null;
-    image?: string;
+    image?: string | { url?: string } | null;
     product?: { id?: string; handle?: string; title?: string; images?: { edges?: Array<{ node?: { url?: string } }> } };
   };
 };
@@ -84,6 +84,12 @@ async function readCart(): Promise<{ cart: CartData | null; pricing: CartPricing
   const res = await api.cart.get(cartId);
   return { cart: res.cart ?? null, pricing: res.pricing || null };
 }
+
+/** The photo of the chosen colour when it has one, else the product's first photo. */
+const lineImage = (line: CartLine) => {
+  const own = line.merchandise?.image;
+  return (own && typeof own === "object" ? own.url : undefined) || line.merchandise?.product?.images?.edges?.[0]?.node?.url || (typeof own === "string" ? own : "");
+};
 
 export default function CartPage() {
   const { policy } = useSiteSettings();
@@ -447,7 +453,7 @@ export default function CartPage() {
                   const price = parseFloat(line.merchandise?.price?.amount || "0");
                   const originalPrice = getComparePrice(line, price);
                   const title = line.merchandise?.product?.title || "Product";
-                  const image = line.merchandise?.product?.images?.edges?.[0]?.node?.url || line.merchandise?.image || "";
+                  const image = lineImage(line);
                   const href = productHref(line);
                   const options = variantLabel(line);
                   const busy = !!busyLines[line.id];
@@ -760,7 +766,7 @@ export default function CartPage() {
 
                 <ul style={{ display: "grid", gap: "0.75rem", marginTop: "1.75rem", listStyle: "none", padding: 0 }}>
                   {[
-                    { icon: Shield, label: "Secure payments by Razorpay, or cash on delivery" },
+                    { icon: Shield, label: policy.cod ? "Secure payments by Razorpay, or cash on delivery" : "Secure payments by Razorpay" },
                     { icon: RotateCcw, label: `Returns within ${policy.returnDays} days of delivery`, href: "/support/return-policy" },
                     { icon: Truck, label: `Free shipping on orders over ${formatINR(policy.freeShippingThreshold)}`, href: "/support/shipping-policy" },
                   ].map((badge) => (

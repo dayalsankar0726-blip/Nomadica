@@ -71,11 +71,11 @@ export function SizeGuideDialog({ chart, onClose }: SizeGuideDialogProps) {
             </tbody>
           </table>
         </div>
-        <p style={{ fontSize: "0.8125rem", color: COLORS.muted, margin: "0.75rem 0 1.25rem" }}>
-          {chart.note} Chest is measured around the chest; length from the top of the shoulder to the hem.
-        </p>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={chart.image} alt="" style={{ width: "100%", height: "auto", borderRadius: RADIUS.control }} />
+        {chart.note && <p style={{ fontSize: "0.8125rem", color: COLORS.muted, margin: "0.75rem 0 0", whiteSpace: "pre-line" }}>{chart.note}</p>}
+        {chart.image && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={chart.image} alt="" style={{ width: "100%", height: "auto", borderRadius: RADIUS.control, marginTop: "1.25rem" }} />
+        )}
       </div>
     </div>,
     document.body,

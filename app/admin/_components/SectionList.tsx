@@ -13,7 +13,7 @@ import { GripVertical, LayoutTemplate, Plus } from "lucide-react";
 import { ShowSwitch } from "./fields";
 import { LAYOUT_INFO } from "./ProductSectionFields";
 import { ActionsHeader, DARK, ListCard, RowActions, ShownHeader, SrOnly, TABLE_SX, Thumb, from } from "./ListTable";
-import { DEFAULT_ABOUT, DEFAULT_JOURNEY_BANNER, DEFAULT_TICKER, FREE_SHIPPING_TOKEN, SECTION_INFO, SECTION_TYPES, type SectionType } from "@/lib/content/sections";
+import { DEFAULT_ABOUT, DEFAULT_JOURNEY_BANNER, DEFAULT_TICKER, FREE_SHIPPING_TOKEN, SECTION_INFO, SECTION_TYPES, checkSection, type SectionType } from "@/lib/content/sections";
 import { createSection, deleteSection, importDefaultLayout, reorderSections, setSectionActive, type ActionResult } from "../actions";
 import { describeCollectionRow, useCollectionOptions, type CollectionOption } from "./useCollectionOptions";
 
@@ -40,8 +40,8 @@ function describe(s: ListedSection, ctx: CollectionContext): { title: string; de
       return { title: info.label, detail: str(d.title) || `${count(d.tiles)} images`, thumb: str(first(d.tiles).image) || undefined };
     case "product_row": {
       const picked = Array.isArray(d.productIds) ? d.productIds.length : 0;
-      const source = d.source === "picked" ? `${picked} picked product${picked === 1 ? "" : "s"}`
-        : d.source === "new" ? "New arrivals" : d.source === "best" ? "Best sellers"
+      const source = d.source === "picked" ? (typeof d.spots === "number" ? `${picked} of ${d.spots} products selected` : `${picked} picked product${picked === 1 ? "" : "s"}`)
+        : d.source === "new" ? "Follows Shop → New Arrivals" : d.source === "best" ? "Follows Shop → Best Sellers"
         : describeCollectionRow(
             { collectionHandle: str(d.collectionHandle), collectionSlot: typeof d.collectionSlot === "number" ? d.collectionSlot : undefined },
             ctx.collections,
@@ -79,6 +79,7 @@ function Row({ s, ctx, busy, onToggle, onDelete }: { s: ListedSection; ctx: Coll
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: s.id });
   const { title, detail, thumb } = describe(s, ctx);
   const info = SECTION_INFO[s.type];
+  const unfinished = !s.is_active && !checkSection(s.type, s.data, true).ok;
   return (
     <TableRow
       ref={setNodeRef}
@@ -113,6 +114,7 @@ function Row({ s, ctx, busy, onToggle, onDelete }: { s: ListedSection; ctx: Coll
               <Typography sx={{ fontWeight: 600, fontSize: 15, overflowWrap: "anywhere" }}>{title}</Typography>
             )}
             <Typography sx={{ fontSize: 12, color: "text.secondary", overflowWrap: "anywhere", display: { md: "none" } }}>{detail}</Typography>
+            {!s.is_active && <Typography sx={{ fontSize: 12, fontWeight: 600, color: unfinished ? "#8A5A00" : "text.secondary" }}>{unfinished ? "Draft: not finished" : "Draft"}</Typography>}
           </Box>
         </Stack>
       </TableCell>

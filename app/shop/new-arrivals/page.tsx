@@ -9,7 +9,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 export default function NewArrivalsPage() {
   return (
     <Suspense fallback={<PageLoader />}>
-      <CollectionClient source="new" title="New Arrivals" eyebrow="Just in" />
+      <CollectionClient source="new" />
     </Suspense>
   );
 }

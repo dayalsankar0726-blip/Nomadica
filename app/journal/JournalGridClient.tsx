@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Loader2, ArrowRight } from 'lucide-react';
 import type { ShopifyArticle } from '@/lib/shopify/journal';
 import JournalCard from '@/components/journal/JournalCard';
+import { useSiteSettings } from '@/lib/settings/SiteSettingsProvider';
+import { bannerBackground, pageBanner } from '@/lib/settings/page-banners';
 import { loadMoreArticles } from './actions';
 
 interface JournalGridClientProps {
@@ -32,6 +34,8 @@ export default function JournalGridClient({
   tags,
   activeTag,
 }: JournalGridClientProps) {
+  const { banners } = useSiteSettings().settings;
+  const banner = pageBanner(banners, 'journal');
   const [articles, setArticles] = useState<ShopifyArticle[]>(initialArticles);
   const [pageInfo, setPageInfo] = useState(initialPageInfo);
   const [moreError, setMoreError] = useState(false);
@@ -66,7 +70,7 @@ export default function JournalGridClient({
     <div className="w-full flex flex-col items-center justify-center">
       <section
         style={{
-          backgroundImage: "url('/journal-banner.jpg')",
+          backgroundImage: bannerBackground(banners, 'journal'),
           backgroundSize: "cover",
           backgroundPosition: "center",
           backgroundRepeat: "no-repeat",
@@ -78,11 +82,9 @@ export default function JournalGridClient({
             className="font-['Playfair_Display',_serif] font-medium text-[#1E1E1E] leading-tight"
             style={{ fontSize: "clamp(2.25rem, 5vw, 3.5rem)", letterSpacing: "-0.01em" }}
           >
-            Journal
+            {banner.title}
           </h1>
-          <p className="font-['Montserrat',_sans-serif] text-base text-[rgba(30,30,30,0.8)] mt-4">
-            Travel stories, destination guides and notes from the road.
-          </p>
+          {banner.text && <p className="font-['Montserrat',_sans-serif] text-base text-[rgba(30,30,30,0.8)] mt-4">{banner.text}</p>}
 
           {filterTags.length > 0 && (
             <nav aria-label="Journal topics" className="mt-10">

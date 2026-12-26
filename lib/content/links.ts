@@ -30,6 +30,21 @@ export function isImageUrl(value: string): boolean {
   return isSitePath(v) || /^https:\/\/[^\s\\]+$/i.test(v);
 }
 
+/**
+ * An image from the places the site's image resizer accepts (next.config.ts): this site,
+ * Shopify, or the dashboard's own uploads. Used where a bad address would break every page.
+ */
+export function isHostedImage(value: string): boolean {
+  if (isSitePath(value)) return true;
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'https:' || /[\s\\]/.test(value)) return false;
+    return u.hostname === 'cdn.shopify.com' || (/^[a-z0-9-]+\.supabase\.co$/.test(u.hostname) && u.pathname.startsWith('/storage/v1/object/public/site-media/'));
+  } catch {
+    return false;
+  }
+}
+
 /** The 11-character id from any common YouTube link (watch, youtu.be, shorts, embed) or a bare id. */
 export function youTubeId(input: string): string | null {
   const value = input.trim();

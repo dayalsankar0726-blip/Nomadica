@@ -68,7 +68,6 @@ export default async function CollectionPage({ params }: PageProps) {
           source="collection"
           collectionHandle={handle}
           title={collection.title}
-          eyebrow="Collection"
           initialNodes={nodes}
           initialPageInfo={collection.products?.pageInfo}
         />

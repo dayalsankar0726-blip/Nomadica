@@ -55,7 +55,7 @@ type CartLine = {
   quantity: number;
   merchandise?: {
     title?: string;
-    image?: string;
+    image?: string | { url?: string } | null;
     selectedOptions?: Array<{ name?: string; value?: string }>;
     price?: { amount?: string };
     product?: { title?: string; images?: { edges?: Array<{ node?: { url?: string } }> } };
@@ -98,7 +98,11 @@ function variantLabel(line: CartLine): string {
   return title && title !== "Default Title" ? title : "";
 }
 
-const lineImage = (line: CartLine) => line.merchandise?.product?.images?.edges?.[0]?.node?.url || line.merchandise?.image || "";
+/** The photo of the chosen colour when it has one, else the product's first photo. */
+const lineImage = (line: CartLine) => {
+  const own = line.merchandise?.image;
+  return (own && typeof own === "object" ? own.url : undefined) || line.merchandise?.product?.images?.edges?.[0]?.node?.url || (typeof own === "string" ? own : "");
+};
 
 /** City and state for an Indian PIN code from India Post's free API. Best effort: null on any failure. */
 async function lookupPin(pin: string, signal: AbortSignal): Promise<{ city: string; state: string } | null> {
@@ -117,7 +121,8 @@ async function lookupPin(pin: string, signal: AbortSignal): Promise<{ city: stri
 const isSignedIn = (isAuthenticated: boolean) => isAuthenticated || (typeof window !== "undefined" && getStoredAuth().isAuthenticated);
 
 function CheckoutContent({ razorpay }: { razorpay: RazorpayState }) {
-  const { site } = useSiteSettings();
+  const { site, policy } = useSiteSettings();
+  const loadFailed = `Online payment couldn't load. Check your connection and reload the page${policy.cod ? ", or choose Cash on Delivery" : ""}.`;
   const searchParams = useSearchParams();
   const cartIdParam = searchParams.get("cartId");
 
@@ -412,7 +417,7 @@ function CheckoutContent({ razorpay }: { razorpay: RazorpayState }) {
       if (!RazorpayConstructor) {
         setErrorMessage(
           razorpay === "failed"
-            ? "Online payment couldn't load. Check your connection and reload the page, or choose Cash on Delivery."
+            ? loadFailed
             : "Secure payment is still loading. Please try again in a moment."
         );
         return;
@@ -470,7 +475,7 @@ function CheckoutContent({ razorpay }: { razorpay: RazorpayState }) {
           modal: {
             ondismiss: () => {
               setIsSubmitting(false);
-              setErrorMessage(lastPaymentError ? failedPaymentMessage(lastPaymentError) : cancelledPaymentMessage());
+              setErrorMessage(lastPaymentError ? failedPaymentMessage(lastPaymentError, policy.cod) : cancelledPaymentMessage());
             },
           },
         });
@@ -909,7 +914,7 @@ function CheckoutContent({ razorpay }: { razorpay: RazorpayState }) {
                     detail: `Pay ${formatINR(summary.total)} when your order is delivered. No extra charge.`,
                   },
                 ]
-              ).map((option) => {
+              ).filter((option) => option.id === "online" || policy.cod).map((option) => {
                 const checked = paymentMethod === option.id;
                 return (
                   <label
@@ -937,7 +942,7 @@ function CheckoutContent({ razorpay }: { razorpay: RazorpayState }) {
               })}
               {paymentMethod === "online" && razorpay === "failed" && (
                 <p role="alert" style={{ color: ERROR, fontSize: "0.8125rem", margin: 0 }}>
-                  Online payment couldn&apos;t load. Check your connection and reload the page, or choose Cash on Delivery.
+                  {loadFailed}
                 </p>
               )}
             </fieldset>

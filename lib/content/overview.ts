@@ -6,6 +6,8 @@ import { getAdminClient } from '@/lib/shopify/admin';
 import { fetchRecentOrders } from '@/lib/shopify/orders-analytics';
 import { buildSalesOverview, type SalesOverview } from './analytics';
 import { demoStore, isDemo } from './demo';
+import { stockState } from './inventory';
+import { productsBackend } from './products-backend';
 import { createUserClient } from './supabase-server';
 
 export type SalesResult =
@@ -49,6 +51,17 @@ export async function loadContentSummary(): Promise<ContentSummary | null> {
     return { sections: rows.length, hiddenSections: rows.filter((r) => !r.is_active).length, videos: videos ?? 0 };
   } catch (err) {
     console.error('Could not load the content summary:', err);
+    return null;
+  }
+}
+
+/** How many products have run out (the Inventory page's "Out of stock" number); null when unknown. */
+export async function loadOutOfStock(): Promise<number | null> {
+  try {
+    const list = await (await productsBackend())?.inventory();
+    return list ? list.items.filter((i) => stockState(i) === 'out').length : null;
+  } catch (err) {
+    console.error('Could not load the stock for the overview:', err);
     return null;
   }
 }

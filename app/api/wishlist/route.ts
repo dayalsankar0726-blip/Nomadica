@@ -1,10 +1,13 @@
 // app/api/wishlist/route.ts
+import { isColourOption } from '@/lib/products/details';
 import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { getEnvironment } from '@/utils/env';
 import { sampleFlatProducts } from '@/lib/content/demo-catalog';
 import { cookies } from 'next/headers';
 import { NextResponse, NextRequest } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
+import { productVisibility } from '@/lib/shopify/visibility';
+import { sampleProductById } from '@/lib/content/demo-catalog';
 
 type Money = { amount?: string; currencyCode?: string };
 
@@ -72,6 +75,7 @@ export async function GET(request: Request) {
               description
               handle
               productType
+              collections(first: 1) { edges { node { handle } } }
               images(first: 2) {
                 edges {
                   node {
@@ -125,6 +129,7 @@ export async function GET(request: Request) {
                 title
                 handle
                 productType
+                collections(first: 1) { edges { node { handle } } }
                 images(first: 2) {
                   edges {
                     node {
@@ -160,15 +165,16 @@ export async function GET(request: Request) {
         }
       `;
       const data = await client.request<{ nodes: Array<WishlistNode | null> }>(query, { ids: productIds });
+      const { shown } = await productVisibility();
       const wishlistProducts = (data.nodes || [])
-        .filter((node): node is WishlistNode => node !== null && node !== undefined)
+        .filter((node): node is WishlistNode => node !== null && node !== undefined && shown(node.product ?? node))
         .map((node: WishlistNode) => {
           const isVariant = !!node.product;
           
           if (isVariant) {
             // Mapping for ProductVariant node
             const parent = node.product as WishlistProductFields;
-            const colorOption = node.selectedOptions?.find((o) => o.name === 'Color')?.value;
+            const colorOption = node.selectedOptions?.find((o) => isColourOption(o.name))?.value;
             
             return {
               id: node.id,
@@ -212,7 +218,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Store data is temporarily unavailable' }, { status: 503 });
   }
 
-  const wishlistProducts = sampleFlatProducts().filter(p => productIds.includes(p.id));
+  const { shown } = await productVisibility();
+  const wishlistProducts = sampleFlatProducts().filter(p => productIds.includes(p.id) && shown(sampleProductById(p.id)));
 
   return NextResponse.json({
     wishlist: wishlistProducts
@@ -259,7 +266,8 @@ export async function POST(request: NextRequest) {
       maxAge: 60 * 60 * 24 * 30
     });
 
-    const wishlistProducts = sampleFlatProducts().filter(p => productIds.includes(p.id));
+    const { shown } = await productVisibility();
+    const wishlistProducts = sampleFlatProducts().filter(p => productIds.includes(p.id) && shown(sampleProductById(p.id)));
 
     return NextResponse.json({
       wishlist: wishlistProducts,

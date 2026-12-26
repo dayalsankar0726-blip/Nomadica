@@ -30,8 +30,9 @@ const MailIcon = ({ size = 18 }: { size?: number }) => (
   </svg>
 );
 
-// Only methods the checkout actually offers (Razorpay card/UPI, and Cash on Delivery).
-const paymentMethods = ["UPI", "Cards", "Cash on Delivery"];
+// Only methods the checkout actually offers: Razorpay card/UPI, plus cash on delivery when
+// it is switched on in the dashboard.
+const ONLINE_METHODS = ["UPI", "Cards"];
 
 const headingStyle = {
   fontSize: "0.75rem",
@@ -47,7 +48,8 @@ const mutedText = "rgba(255, 255, 255, 0.75)";
 
 /** `menu`: footer columns; each item is a column title and its `items` are the links. */
 export default function Footer({ menu = DEFAULT_FOOTER_MENU }: { menu?: SiteMenuItem[] }) {
-  const { site, policy } = useSiteSettings();
+  const { site, policy, settings } = useSiteSettings();
+  const paymentMethods = policy.cod ? [...ONLINE_METHODS, "Cash on Delivery"] : ONLINE_METHODS;
   const columns = menu.filter((col) => col.items.length > 0);
   const socials = [
     { label: `${site.name} on Instagram`, href: site.social.instagram, Icon: InstagramIcon },
@@ -88,11 +90,11 @@ export default function Footer({ menu = DEFAULT_FOOTER_MENU }: { menu?: SiteMenu
           <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
             <Link href="/" aria-label={`${site.name} home`} style={{ display: "inline-block", width: "fit-content" }}>
               <Image
-                src="/Dark-Nomadica-Log.jpg"
+                src={settings.brand.footerLogo || "/Dark-Nomadica-Log.jpg"}
                 alt={site.name}
                 width={252}
                 height={56}
-                style={{ height: "56px", width: "auto", display: "block", objectFit: "contain" }}
+                style={{ height: "56px", width: "auto", maxWidth: "100%", display: "block", objectFit: "contain" }}
               />
             </Link>
 

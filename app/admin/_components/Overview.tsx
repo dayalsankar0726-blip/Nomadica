@@ -3,9 +3,9 @@
 import { useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { Box, Button, Chip, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Clapperboard, IndianRupee, Newspaper, Package, PanelsTopLeft, Plus, Receipt, ShoppingBag } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Boxes, Clapperboard, ExternalLink, Image as ImageIcon, IndianRupee, Megaphone, Newspaper, Package, PanelsTopLeft, Plus, Receipt, ShoppingBag, Truck, Wallet } from "lucide-react";
 import type { Kpi, OrderStatus, SalesOverview } from "@/lib/content/analytics";
-import type { ContentSummary } from "@/lib/content/overview";
+import type { StatusKey, WebsiteStatus } from "@/lib/content/website-status";
 
 const BROWN = "#6B4E37";
 const CARAMEL = "#C9A27E";
@@ -308,7 +308,11 @@ const STATUS_STYLE: Record<OrderStatus, { bg: string; fg: string }> = {
 function RecentOrders({ orders }: { orders: SalesOverview["recent"] }) {
   return (
     <Paper sx={{ p: 2.5, height: "100%" }}>
-      <CardHeader icon={Receipt} title="Recent orders" subtitle="Manage orders in Shopify Admin" />
+      <CardHeader
+        icon={Receipt}
+        title="Recent orders"
+        action={<Button component={Link} href="/admin/orders" size="small" endIcon={<ArrowRight size={16} aria-hidden="true" />}>View all</Button>}
+      />
       {orders.length === 0 ? (
         <Typography color="text.secondary">No orders in the last 30 days.</Typography>
       ) : (
@@ -332,38 +336,49 @@ function RecentOrders({ orders }: { orders: SalesOverview["recent"] }) {
   );
 }
 
-function WebsiteCard({ content }: { content: ContentSummary | null }) {
-  const links = [
-    { href: "/admin/home-page", label: "Edit the Home page", icon: PanelsTopLeft, note: content ? `${content.sections} sections${content.hiddenSections ? ` · ${content.hiddenSections} hidden` : ""}` : "Sections and banners" },
-    { href: "/admin/products/new", label: "Add a product", icon: Package, note: "Saved straight into Shopify" },
-    { href: "/admin/articles/new", label: "Write an article", icon: Newspaper, note: "For the Journal page" },
-    { href: "/admin/videos", label: "Inspiration videos", icon: Clapperboard, note: content ? `${content.videos} video${content.videos === 1 ? "" : "s"}` : "The Inspiration page" },
-  ];
+const STATUS_ICONS: Record<StatusKey, React.ComponentType<{ size?: number }>> = {
+  home: PanelsTopLeft, announcement: Megaphone, look: ImageIcon, stock: Boxes, payments: Wallet, shipping: Truck, journal: Newspaper, videos: Clapperboard,
+};
+
+/** What customers see on the website today; each tile opens the page that changes it. */
+function WebsiteNow({ status }: { status: WebsiteStatus[] }) {
   return (
-    <Paper sx={{ p: 2.5, height: "100%" }}>
-      <CardHeader icon={PanelsTopLeft} title="Your website" subtitle="Quick links" />
-      <Stack spacing={1}>
-        {links.map((l) => (
-          <Box
-            key={l.href}
-            component={Link}
-            href={l.href}
-            sx={{ display: "flex", alignItems: "center", gap: 1.5, p: 1.25, borderRadius: 2.5, border: "1px solid #EFE7DD", color: "inherit", textDecoration: "none", "&:hover": { bgcolor: "#FBF7F2" } }}
-          >
-            <Box sx={{ width: 34, height: 34, borderRadius: 2, bgcolor: "#F4ECE2", color: BROWN, display: "grid", placeItems: "center" }}><l.icon size={17} /></Box>
-            <Box sx={{ flex: 1 }}>
-              <Typography sx={{ fontWeight: 700, fontSize: 14 }}>{l.label}</Typography>
-              <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{l.note}</Typography>
+    <Paper sx={{ p: 2.5 }}>
+      <CardHeader
+        icon={PanelsTopLeft}
+        title="Your website right now"
+        subtitle="What customers see today. Click one to change it."
+        action={<Button href="/" target="_blank" rel="noopener" size="small" endIcon={<ExternalLink size={15} aria-hidden="true" />} sx={{ flexShrink: 0 }}>View website</Button>}
+      />
+      <Box component="ul" sx={{ listStyle: "none", p: 0, m: 0, display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", lg: "repeat(4, minmax(0, 1fr))" } }}>
+        {status.map((s) => {
+          const Icon = STATUS_ICONS[s.key];
+          return (
+            <Box component="li" key={s.key} sx={{ minWidth: 0 }}>
+              <Box
+                component={Link}
+                href={s.href}
+                sx={{
+                  display: "flex", gap: 1.5, p: 1.5, height: "100%", borderRadius: 2.5, border: "1px solid #EFE7DD", color: "inherit", textDecoration: "none",
+                  "&:hover": { bgcolor: "#FBF7F2" }, "&:focus-visible": { outline: `2px solid ${BROWN}`, outlineOffset: 2 },
+                }}
+              >
+                <Box sx={{ width: 34, height: 34, borderRadius: 2, bgcolor: s.attention ? "#FDF1DC" : "#F4ECE2", color: s.attention ? "#8A5A00" : BROWN, display: "grid", placeItems: "center", flexShrink: 0 }}><Icon size={17} /></Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography sx={{ fontSize: 13, color: "text.secondary" }}>{s.label}</Typography>
+                  <Typography sx={{ fontWeight: 700, fontSize: 15 }}>{s.value}</Typography>
+                  <Typography sx={{ fontSize: 13, color: "text.secondary", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflowWrap: "anywhere" }}>{s.note}</Typography>
+                </Box>
+              </Box>
             </Box>
-            <ArrowRight size={16} aria-hidden="true" />
-          </Box>
-        ))}
-      </Stack>
+          );
+        })}
+      </Box>
     </Paper>
   );
 }
 
-export function SalesDashboard({ sales, content }: { sales: SalesOverview; content: ContentSummary | null }) {
+export function SalesDashboard({ sales, status }: { sales: SalesOverview; status: WebsiteStatus[] }) {
   const k = sales.kpis;
   return (
     <Stack spacing={2.5}>
@@ -373,29 +388,29 @@ export function SalesDashboard({ sales, content }: { sales: SalesOverview; conte
         <KpiCard label="Items sold" icon={Package} kpi={k.items} format={num} />
         <KpiCard label="Average order value" icon={Receipt} kpi={k.averageOrder} format={inr} />
       </Box>
+      <WebsiteNow status={status} />
       <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", md: "2fr 1fr" } }}>
         <RevenueChart daily={sales.daily} />
         <CategoryDonut categories={sales.categories} total={k.revenue.value} />
       </Box>
-      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "1.25fr 1fr 0.85fr" } }}>
+      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "1.25fr 1fr" } }}>
         <TopProducts items={sales.topProducts} />
         <RecentOrders orders={sales.recent} />
-        <WebsiteCard content={content} />
       </Box>
     </Stack>
   );
 }
 
 /** Shown instead of sales numbers until Shopify is connected. */
-export function ContentOnlyDashboard({ content, message }: { content: ContentSummary | null; message: React.ReactNode }) {
+export function ContentOnlyDashboard({ status, message }: { status: WebsiteStatus[]; message: React.ReactNode }) {
   return (
-    <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", md: "2fr 1fr" } }}>
+    <Stack spacing={2.5}>
       <Paper sx={{ p: 3, bgcolor: DARK, color: "#fff", borderColor: DARK }}>
         <Typography component="h2" sx={{ fontWeight: 700, fontSize: 20, mb: 1 }}>Sales numbers appear here</Typography>
         <Typography sx={{ color: "#D8CABB" }}>{message}</Typography>
       </Paper>
-      <WebsiteCard content={content} />
-    </Box>
+      <WebsiteNow status={status} />
+    </Stack>
   );
 }
 

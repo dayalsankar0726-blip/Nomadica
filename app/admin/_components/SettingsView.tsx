@@ -9,7 +9,7 @@ export const SHOPIFY_SCOPES: { scope: string; why: string }[] = [
   { scope: "read_inventory, write_inventory", why: "Inventory page: stock for each size" },
   { scope: "read_locations", why: "Which warehouse the stock is in" },
   { scope: "read_publications, write_publications", why: "Show or hide products on the website" },
-  { scope: "read_content, write_content", why: "Articles for the Journal page (Shopify blog) and Website details" },
+  { scope: "read_content, write_content", why: "Articles for the Journal page (Shopify blog), Website details, and Logo & banners" },
   { scope: "read_online_store_pages, write_online_store_pages", why: "About, Sustainability and FAQ pages" },
   { scope: "read_legal_policies, write_legal_policies", why: "Privacy, return, shipping and terms policies" },
   { scope: "read_online_store_navigation, write_online_store_navigation", why: "Header menu and footer links" },
@@ -38,7 +38,7 @@ export function SettingsView({ email, role, demo, shopify }: { email: string; ro
       <Stack spacing={2.5}>
         <Card icon={KeyRound} title="Your account">
           <Typography sx={{ fontWeight: 600 }}>{email}</Typography>
-          <Typography sx={{ fontSize: 14, color: "text.secondary", mb: 2 }}>{role === "owner" ? "Owner: can also add and remove people" : "Editor"}</Typography>
+          <Typography sx={{ fontSize: 14, color: "text.secondary", mb: 2 }}>{role === "owner" ? "Owner: can change everything, including website details, policies and people" : "Editor: can change products, pages, logos and banners"}</Typography>
           {demo
             ? <Typography sx={{ fontSize: 14, color: "text.secondary" }}>The demo login has no password to change.</Typography>
             : <Button component={Link} href="/admin/reset" variant="outlined">Change password</Button>}

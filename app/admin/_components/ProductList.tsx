@@ -35,7 +35,19 @@ const STATUS_STYLE: Record<Shown, { bg: string; fg: string }> = {
 const FILTERS = ["All", "Published", "Hidden", "Draft", "Archived"] as const;
 type Filter = (typeof FILTERS)[number];
 
-export function ProductList({ items, term }: { items: AdminProductSummary[]; term: string }) {
+/** The pages a product shows on, or a clear note when customers can't see it anywhere. */
+function ShownOn({ pages }: { pages: string[] }) {
+  if (pages.length === 0) return <Typography component="span" sx={{ fontSize: 13, fontWeight: 600, color: "#8A5A00" }}>Not selected on any page</Typography>;
+  const [a, b, ...rest] = pages;
+  return <Typography component="span" title={pages.join(", ")} sx={{ fontSize: 13, color: "text.secondary" }}>{[a, b].filter(Boolean).join(", ")}{rest.length > 0 ? ` +${rest.length}` : ""}</Typography>;
+}
+
+export function ProductList({ items, term, placements }: {
+  items: AdminProductSummary[];
+  term: string;
+  /** Page names by product id; null when unknown. */
+  placements: Record<string, string[]> | null;
+}) {
   const router = useRouter();
   const [query, setQuery] = useState(term);
   const [filter, setFilter] = useState<Filter>("All");
@@ -123,9 +135,10 @@ export function ProductList({ items, term }: { items: AdminProductSummary[]; ter
               <TableRow>
                 <TableCell>Product name</TableCell>
                 <TableCell sx={{ display: { xs: "none", lg: "table-cell" } }}>Category</TableCell>
-                <TableCell sx={{ display: { xs: "none", lg: "table-cell" } }}>ID</TableCell>
+                {placements && <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>Shown on</TableCell>}
+                <TableCell sx={{ display: { xs: "none", xl: "table-cell" } }}>ID</TableCell>
                 <TableCell sx={{ display: { xs: "none", sm: "table-cell" } }}>Price</TableCell>
-                <TableCell sx={{ display: { xs: "none", lg: "table-cell" } }}>Created at</TableCell>
+                <TableCell sx={{ display: { xs: "none", xl: "table-cell" } }}>Created at</TableCell>
                 <TableCell sx={{ display: { xs: "none", xl: "table-cell" } }}>Status</TableCell>
                 <TableCell><Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>On website</Box><Box component="span" sx={{ display: { sm: "none" } }}>Show</Box></TableCell>
                 <TableCell align="right"><Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>Actions</Box><Box component="span" sx={{ position: "absolute", width: "1px", height: "1px", overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", display: { sm: "none" } }}>Actions</Box></TableCell>
@@ -153,6 +166,7 @@ export function ProductList({ items, term }: { items: AdminProductSummary[]; ter
                             <Box component="span" sx={{ display: { sm: "none" }, fontWeight: 700, color: "text.primary" }}>{rupees(p.minPrice)} · </Box>
                             ({p.totalInventory} in stock · {p.variantsCount} variant{p.variantsCount === 1 ? "" : "s"})
                           </Typography>
+                          {placements && s === "Published" && <Box sx={{ display: { md: "none" } }}><ShownOn pages={placements[p.id] ?? []} /></Box>}
                           <Chip label={s} size="small" sx={{ display: { xs: "inline-flex", xl: "none" }, mt: 0.5, height: 22, fontSize: 11, fontWeight: 600, bgcolor: STATUS_STYLE[s].bg, color: STATUS_STYLE[s].fg }} />
                         </Box>
                       </Stack>
@@ -160,11 +174,12 @@ export function ProductList({ items, term }: { items: AdminProductSummary[]; ter
                     <TableCell sx={{ display: { xs: "none", lg: "table-cell" }, color: "text.secondary", maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {p.productType || "—"}
                     </TableCell>
-                    <TableCell sx={{ display: { xs: "none", lg: "table-cell" }, color: "text.secondary", fontVariantNumeric: "tabular-nums" }}>{numericId(p.id)}</TableCell>
+                    {placements && <TableCell sx={{ display: { xs: "none", md: "table-cell" }, maxWidth: 200 }}>{s === "Published" ? <ShownOn pages={placements[p.id] ?? []} /> : <Box component="span" sx={{ color: "text.secondary" }}>—</Box>}</TableCell>}
+                    <TableCell sx={{ display: { xs: "none", xl: "table-cell" }, color: "text.secondary", fontVariantNumeric: "tabular-nums" }}>{numericId(p.id)}</TableCell>
                     <TableCell sx={{ display: { xs: "none", sm: "table-cell" }, fontWeight: 700, whiteSpace: "nowrap" }}>
                       {p.minPrice === p.maxPrice ? rupees(p.minPrice) : `${rupees(p.minPrice)} – ${rupees(p.maxPrice)}`}
                     </TableCell>
-                    <TableCell sx={{ display: { xs: "none", lg: "table-cell" }, color: "text.secondary", whiteSpace: "nowrap" }}>{created(p.createdAt)}</TableCell>
+                    <TableCell sx={{ display: { xs: "none", xl: "table-cell" }, color: "text.secondary", whiteSpace: "nowrap" }}>{created(p.createdAt)}</TableCell>
                     <TableCell sx={{ display: { xs: "none", xl: "table-cell" } }}>
                       <Chip label={s} size="small" sx={{ fontWeight: 600, fontSize: 12, bgcolor: STATUS_STYLE[s].bg, color: STATUS_STYLE[s].fg, minWidth: 84 }} />
                     </TableCell>
@@ -176,7 +191,7 @@ export function ProductList({ items, term }: { items: AdminProductSummary[]; ter
                     <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
                       <Tooltip title="View on website">
                         <span>
-                          <IconButton size="small" component="a" href={`/products/${encodeURIComponent(p.handle)}`} target="_blank" rel="noreferrer" disabled={s !== "Published"} aria-label={`View ${p.title} on the website`} sx={{ display: { xs: "none", sm: "inline-flex" } }}>
+                          <IconButton size="small" component="a" href={`/products/${encodeURIComponent(p.handle)}`} target="_blank" rel="noreferrer" disabled={s !== "Published" || placements?.[p.id]?.length === 0} aria-label={`View ${p.title} on the website`} sx={{ display: { xs: "none", sm: "inline-flex" } }}>
                             <ExternalLink size={17} />
                           </IconButton>
                         </span>

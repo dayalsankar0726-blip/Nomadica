@@ -9,6 +9,8 @@ export const MAX_QUANTITY = 10;
 interface PurchaseActionsProps {
   quantity: number;
   setQuantity: (q: number) => void;
+  /** Most that can be added at once: fewer than usual when only a few are left. */
+  max?: number;
   cartAdding: boolean;
   /** Every size is sold out. */
   soldOut?: boolean;
@@ -35,7 +37,7 @@ const stepper = {
 
 /** Quantity, Add to Cart and Buy Now. The ref is on the Add to Cart button (for the sticky bar). */
 export const PurchaseActions = forwardRef<HTMLButtonElement, PurchaseActionsProps>(function PurchaseActions(
-  { quantity, setQuantity, cartAdding, soldOut = false, addError, addedMessage, handleAddToBag, handleBuyNow },
+  { quantity, setQuantity, max = MAX_QUANTITY, cartAdding, soldOut = false, addError, addedMessage, handleAddToBag, handleBuyNow },
   addRef,
 ) {
   const busy = cartAdding || soldOut;
@@ -62,11 +64,11 @@ export const PurchaseActions = forwardRef<HTMLButtonElement, PurchaseActionsProp
             </span>
             <button
               type="button"
-              onClick={() => setQuantity(Math.min(MAX_QUANTITY, quantity + 1))}
-              disabled={quantity >= MAX_QUANTITY}
+              onClick={() => setQuantity(Math.min(max, quantity + 1))}
+              disabled={quantity >= max}
               aria-label="Increase quantity"
               className="pd-focus"
-              style={{ ...stepper, cursor: quantity >= MAX_QUANTITY ? "not-allowed" : "pointer", opacity: quantity >= MAX_QUANTITY ? 0.5 : 1 }}
+              style={{ ...stepper, cursor: quantity >= max ? "not-allowed" : "pointer", opacity: quantity >= max ? 0.5 : 1 }}
             >
               +
             </button>
@@ -102,9 +104,9 @@ export const PurchaseActions = forwardRef<HTMLButtonElement, PurchaseActionsProp
             {soldOut ? "Sold out" : cartAdding ? "Adding…" : "Add to cart"}
           </button>
         </div>
-        {quantity >= MAX_QUANTITY && (
+        {quantity >= max && (
           <p style={{ fontFamily: FONTS.sans, fontSize: "0.75rem", color: COLORS.muted, margin: "0.5rem 0 0" }}>
-            You can add up to {MAX_QUANTITY} at a time.
+            {max < MAX_QUANTITY ? `Only ${max} left.` : `You can add up to ${max} at a time.`}
           </p>
         )}
       </div>

@@ -3,6 +3,7 @@ import { ShopifyStorefrontClient } from '@/lib/shopify/client';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
 import { getEnvironment } from '@/utils/env';
 import { sampleCollectionNodes } from '@/lib/content/demo-catalog';
+import { shopListOf } from '@/lib/content/shop-lists';
 import { NextResponse } from 'next/server';
 import { catalogSamplesAllowed } from '@/lib/devMocks';
 
@@ -14,7 +15,9 @@ export async function GET() {
     if (env.shopUrl && storefrontToken) {
       const client = new ShopifyStorefrontClient(env.shopUrl, storefrontToken);
       const data = await client.request(STOREFRONT_QUERIES.GET_COLLECTIONS, { first: 50 });
-      return NextResponse.json(data);
+      // Shop All, New Arrivals and Best Sellers have their own pages, so they aren't cards here.
+      const all = (data?.collections?.edges ?? []) as { node: { handle: string } }[];
+      return NextResponse.json({ ...data, collections: { ...data?.collections, edges: all.filter((e) => !shopListOf(e.node.handle)) } });
     }
   } catch (error) {
     console.error('Failed to fetch live collections, falling back to mock:', error);
@@ -26,7 +29,7 @@ export async function GET() {
   }
 
   // Sample collections (in local development: the demo dashboard's published ones)
-  const edges = sampleCollectionNodes().map(({ id, title, handle, description, image }) => ({
+  const edges = sampleCollectionNodes().filter((c) => !shopListOf(c.handle)).map(({ id, title, handle, description, image }) => ({
     node: { id, title, handle, description, image },
   }));
 

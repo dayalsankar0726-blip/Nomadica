@@ -13,7 +13,7 @@ import { formatINR } from "@/lib/pricing";
 import { useSiteSettings } from "@/lib/settings/SiteSettingsProvider";
 import { DEFAULT_HEADER_MENU, MOBILE_HELP_LINKS, type SiteMenuItem } from "@/lib/content/default-menus";
 
-const LOGO_SRC = "/Nomadica-main-logo.jpg"; // 1200 x 273
+const DEFAULT_LOGO = "/Nomadica-main-logo.jpg"; // 1200 x 273
 const LOGO_RATIO = 1200 / 273;
 
 const BODY_FONT = "var(--font-body), sans-serif";
@@ -153,7 +153,9 @@ function Badge({ count, color }: { count: number; color: string }) {
 
 /** `menu`: the header menu from the dashboard (Shopify "main-menu"); items with `items` open a dropdown. */
 export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenuItem[] }) {
-  const { policy } = useSiteSettings();
+  const { policy, settings } = useSiteSettings();
+  // The logo uploaded in the dashboard (Logo & banners), or the built-in one.
+  const logo = settings.brand.headerLogo || DEFAULT_LOGO;
   const { isAuthenticated, user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
@@ -333,7 +335,7 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
       <header style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid rgba(0,0,0,0.08)" }}>
         <div style={{ maxWidth: "1400px", margin: "0 auto", padding: "0 1rem", height: "64px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <Link href="/" aria-label="Nomadica home" style={{ display: "flex", alignItems: "center" }}>
-            <Image src={LOGO_SRC} alt="Nomadica" width={176} height={40} style={{ height: "36px", width: "auto" }} priority />
+            <Image src={logo} alt="Nomadica" width={176} height={40} style={{ height: "36px", width: "auto", maxWidth: "50vw", objectFit: "contain" }} priority />
           </Link>
           <Link href="/cart" style={{ fontFamily: "'Montserrat', sans-serif", fontSize: "0.85rem", fontWeight: 600, color: "#6B4E37", textDecoration: "underline", textUnderlineOffset: "3px" }}>
             Back to bag
@@ -374,7 +376,7 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
             style={{ display: "flex", alignItems: "center", textDecoration: "none", color: "#1E1E1E", minHeight: "44px" }}
           >
             <Image
-              src={LOGO_SRC}
+              src={logo}
               alt="Nomadica"
               width={Math.round(40 * LOGO_RATIO)}
               height={40}
@@ -667,11 +669,11 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
           }}
         >
           <Image
-            src={LOGO_SRC}
+            src={logo}
             alt="Nomadica"
             width={Math.round(32 * LOGO_RATIO)}
             height={32}
-            style={{ height: "32px", width: "auto", objectFit: "contain", display: "block" }}
+            style={{ height: "32px", width: "auto", maxWidth: "60vw", objectFit: "contain", display: "block" }}
           />
           <button
             ref={mobileCloseRef}
@@ -973,7 +975,7 @@ export default function Navbar({ menu = DEFAULT_HEADER_MENU }: { menu?: SiteMenu
                 const price = parseFloat(line.merchandise?.price?.amount || "0");
                 const title: string = line.merchandise?.product?.title || "Product";
                 const variant: string = line.merchandise?.title || "";
-                const image: string = line.merchandise?.product?.images?.edges?.[0]?.node?.url || (typeof line.merchandise?.image === "string" ? line.merchandise.image : line.merchandise?.image?.url) || "";
+                const image: string = line.merchandise?.image?.url || line.merchandise?.product?.images?.edges?.[0]?.node?.url || (typeof line.merchandise?.image === "string" ? line.merchandise.image : line.merchandise?.image?.url) || "";
                 const busy = pendingLineId === line.id;
 
                 return (

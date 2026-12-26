@@ -20,7 +20,8 @@ export const colourName = (hex: string) => COLOUR_NAMES[hex.toUpperCase()] ?? he
 export const colourCode = (name: string) =>
   Object.entries(COLOUR_NAMES).find(([, n]) => n.toLowerCase() === name.trim().toLowerCase())?.[0] ?? name.trim();
 
-let nextVariant = 50000;
+// Starts at the clock so ids never repeat after a code reload or clash with the samples' own ids.
+let nextVariant = Date.now();
 const variantGid = () => `gid://shopify/ProductVariant/${nextVariant++}`;
 const inventoryGid = () => `gid://shopify/InventoryItem/${nextVariant++}`;
 
@@ -51,6 +52,8 @@ function fromSample(m: MockProduct): DemoProduct {
     })),
     collectionIds: [],
     published: true,
+    colours: [],
+    limited: null,
     updatedAt: m.createdAt ?? new Date().toISOString(),
     createdAt: m.createdAt ?? new Date().toISOString(),
   };
@@ -132,6 +135,9 @@ export const demoProducts = {
       variants: input.variants.map((v) => ({ ...v, id: v.id ?? variantGid(), inventoryItemId: v.inventoryItemId ?? inventoryGid() })),
       collectionIds: input.collectionIds,
       published: input.published,
+      colours: input.colours,
+      sizeChart: input.sizeChart,
+      limited: input.limited,
       updatedAt: new Date().toISOString(),
       createdAt: before?.createdAt ?? new Date().toISOString(),
     };
@@ -152,6 +158,9 @@ export const demoProducts = {
     g.__nomadicaDemoProductsV4 = demoProductStore().filter((p) => p.id !== id);
     setDemoCollectionsFor(id, []);
     return { ok: true };
+  },
+  async collectionsOf(ids: string[]): Promise<Record<string, string[]>> {
+    return Object.fromEntries(ids.map((id) => [id, demoCollectionIdsFor(id)]));
   },
   async inventory(): Promise<{ items: InventoryItem[]; more: boolean }> {
     const items = demoProductStore()

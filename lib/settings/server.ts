@@ -10,44 +10,32 @@
 //  - Otherwise, or if Shopify can't be reached: the built-in defaults. The site never breaks.
 import { cache } from 'react';
 import { getAdminClient } from '@/lib/shopify/admin';
+import { changeShopJson, readShopJson } from '@/lib/shopify/shop-json';
 import { isDemo } from '@/lib/content/demo';
 import {
-  DEFAULT_SITE_SETTINGS, SETTINGS_KEY, SETTINGS_NAMESPACE, SETTINGS_TAG,
+  DEFAULT_SITE_SETTINGS, SETTINGS_KEY, SETTINGS_TAG,
   mergeSiteSettings, policyInfo, siteInfo,
   type PolicyInfo, type SiteInfo, type SiteSettings,
 } from './site-settings';
 
 const g = globalThis as unknown as { __nomadicaDemoSettings?: SiteSettings };
 
+/** The in-memory copy, completed with the defaults of any setting added while the server runs. */
+const memorySettings = () => (g.__nomadicaDemoSettings ? mergeSiteSettings(g.__nomadicaDemoSettings) : DEFAULT_SITE_SETTINGS);
+
 /** Development without Shopify Admin keys: settings live in memory. */
 export function settingsInMemory(): boolean {
   return process.env.NODE_ENV !== 'production' && !getAdminClient();
 }
 
-const READ = `query SiteSettings($namespace: String!, $key: String!) {
-  shop { id metafield(namespace: $namespace, key: $key) { value } }
-}`;
-
-const WRITE = `mutation SaveSiteSettings($metafields: [MetafieldsSetInput!]!) {
-  metafieldsSet(metafields: $metafields) { metafields { id } userErrors { field message } }
-}`;
-
-type ReadResult = { shop?: { id: string; metafield: { value: string } | null } };
-
 /** The current settings: saved values over the defaults. Cached per request and by tag. */
 export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
-  if (settingsInMemory()) return g.__nomadicaDemoSettings ?? DEFAULT_SITE_SETTINGS;
+  if (settingsInMemory()) return memorySettings();
   const client = getAdminClient();
   if (!client) return DEFAULT_SITE_SETTINGS;
   try {
-    const data = await client.request<ReadResult>(
-      READ,
-      { namespace: SETTINGS_NAMESPACE, key: SETTINGS_KEY },
-      'admin',
-      { next: { tags: [SETTINGS_TAG], revalidate: 3600 } },
-    );
-    const raw = data?.shop?.metafield?.value;
-    return raw ? mergeSiteSettings(JSON.parse(raw)) : DEFAULT_SITE_SETTINGS;
+    const saved = await readShopJson(client, SETTINGS_KEY, SETTINGS_TAG);
+    return saved ? mergeSiteSettings(saved) : DEFAULT_SITE_SETTINGS;
   } catch (err) {
     console.error('Failed to load website details; using the defaults:', err);
     return DEFAULT_SITE_SETTINGS;
@@ -62,7 +50,7 @@ export async function getSiteInfo(): Promise<{ site: SiteInfo; policy: PolicyInf
 
 /** What the dashboard shows: in demo mode always the in-memory copy, never the real store. */
 export async function getSiteSettingsForAdmin(): Promise<SiteSettings> {
-  if (await isDemo()) return g.__nomadicaDemoSettings ?? DEFAULT_SITE_SETTINGS;
+  if (await isDemo()) return memorySettings();
   return getSiteSettings();
 }
 
@@ -74,19 +62,10 @@ export async function getSiteSettingsForAdmin(): Promise<SiteSettings> {
 export async function changeSiteSettings(change: (current: SiteSettings) => SiteSettings): Promise<void> {
   // Demo mode never writes to the real store, even when the Shopify keys are set.
   if (settingsInMemory() || (await isDemo())) {
-    g.__nomadicaDemoSettings = structuredClone(change(g.__nomadicaDemoSettings ?? DEFAULT_SITE_SETTINGS));
+    g.__nomadicaDemoSettings = structuredClone(change(memorySettings()));
     return;
   }
   const client = getAdminClient();
   if (!client) throw new Error('Shopify is not connected');
-  const shop = await client.request<ReadResult>(READ, { namespace: SETTINGS_NAMESPACE, key: SETTINGS_KEY }, 'admin', { cache: 'no-store' });
-  const ownerId = shop?.shop?.id;
-  if (!ownerId) throw new Error('Could not find the Shopify store');
-  const raw = shop.shop?.metafield?.value;
-  const settings = change(raw ? mergeSiteSettings(JSON.parse(raw)) : DEFAULT_SITE_SETTINGS);
-  const res = await client.request<{ metafieldsSet: { userErrors: { message: string }[] } }>(WRITE, {
-    metafields: [{ ownerId, namespace: SETTINGS_NAMESPACE, key: SETTINGS_KEY, type: 'json', value: JSON.stringify(settings) }],
-  });
-  const errors = res?.metafieldsSet?.userErrors ?? [];
-  if (errors.length) throw new Error(errors.map((e) => e.message).join('; '));
+  await changeShopJson(client, SETTINGS_KEY, (saved) => change(saved ? mergeSiteSettings(saved) : DEFAULT_SITE_SETTINGS));
 }

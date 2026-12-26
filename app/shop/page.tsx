@@ -5,7 +5,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 export default function ShopPage() {
   return (
     <Suspense fallback={<PageLoader />}>
-      <CollectionClient source="all" title="All Products" eyebrow="Explore" />
+      <CollectionClient source="all" />
     </Suspense>
   );
 }

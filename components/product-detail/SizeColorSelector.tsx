@@ -163,7 +163,7 @@ export function SizeColorSelector({
                   }}
                   onMouseEnter={() => {
                     setHoveredSwatchId(v.id);
-                    setHoveredColorImage(v.image);
+                    setHoveredColorImage(v.image || null);
                   }}
                   onMouseLeave={() => {
                     setHoveredSwatchId(null);

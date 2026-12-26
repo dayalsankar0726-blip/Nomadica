@@ -2,6 +2,8 @@ import { MetadataRoute } from 'next';
 import { getCanonicalUrl } from '@/lib/seo/canonical';
 import { getStorefrontClient, getBlogArticles, ShopifyArticle } from '@/lib/shopify/journal';
 import { STOREFRONT_QUERIES } from '@/lib/shopify/queries';
+import { productVisibility } from '@/lib/shopify/visibility';
+import { shopListOf } from '@/lib/content/shop-lists';
 
 // Set dynamic to avoid conflicts with our no-store global fetch rules
 export const dynamic = 'force-dynamic';
@@ -13,7 +15,8 @@ async function fetchProductHandles(): Promise<string[]> {
   try {
     const client = getStorefrontClient();
     const data: { products?: HandleEdges } | null | undefined = await client.request(STOREFRONT_QUERIES.GET_PRODUCTS, { first: 100 });
-    const edges = data?.products?.edges || [];
+    const { shown } = await productVisibility();
+    const edges = (data?.products?.edges || []).filter((e) => shown(e.node));
     return edges.map((e) => e.node.handle).filter(Boolean);
   } catch (err) {
     console.error("Failed to fetch products for sitemap:", err);
@@ -26,7 +29,7 @@ async function fetchCollectionHandles(): Promise<string[]> {
     const client = getStorefrontClient();
     const data: { collections?: HandleEdges } | null | undefined = await client.request(STOREFRONT_QUERIES.GET_COLLECTIONS, { first: 100 });
     const edges = data?.collections?.edges || [];
-    return edges.map((e) => e.node.handle).filter(Boolean);
+    return edges.map((e) => e.node.handle).filter((h) => h && !shopListOf(h));
   } catch (err) {
     console.error("Failed to fetch collections for sitemap:", err);
     return [];

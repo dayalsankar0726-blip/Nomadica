@@ -7,9 +7,13 @@ import { getBreadcrumbSchema } from "@/lib/schema/breadcrumb";
 import JsonLd from "@/components/seo/JsonLd";
 import ProductDetailClient from "@/app/shop/product-details/ProductDetailClient";
 import { parseProduct } from "@/utils/productGroup";
+import { getSizeCharts } from "@/lib/content/size-charts";
+import { shopListOf } from "@/lib/content/shop-lists";
 
 interface PageProps {
   params: Promise<{ handle: string }>;
+  /** ?colour=White opens the product in that colour. */
+  searchParams: Promise<{ colour?: string | string[] }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -38,12 +42,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   });
 }
 
-export default async function ProductPage({ params }: PageProps) {
+export default async function ProductPage({ params, searchParams }: PageProps) {
   const { handle } = await params;
-  const [product, allEdges, mockups] = await Promise.all([
+  const { colour } = await searchParams;
+  const [product, allEdges, mockups, sizeCharts] = await Promise.all([
     getProductByHandle(handle),
     getAllStorefrontProducts(50),
     getProductTypeMockups(),
+    getSizeCharts(),
   ]);
 
   if (!product) {
@@ -53,7 +59,7 @@ export default async function ProductPage({ params }: PageProps) {
   // Shopify's own related products (no stock photos: mockups come only from the store).
   const related = await getProductRecommendations(product.id);
 
-  const collection = product.collections?.edges?.[0]?.node;
+  const collection = product.collections?.edges?.find((e: { node: { handle: string } }) => !shopListOf(e.node.handle))?.node;
   const productSchema = getProductSchema(product);
   const breadcrumbSchema = getBreadcrumbSchema([
     { name: "Home", path: "/" },
@@ -72,6 +78,8 @@ export default async function ProductPage({ params }: PageProps) {
         initialAllEdges={allEdges}
         initialMockupLookup={mockups}
         initialRelated={related}
+        sizeCharts={sizeCharts}
+        initialColour={typeof colour === "string" ? colour : undefined}
       />
     </>
   );

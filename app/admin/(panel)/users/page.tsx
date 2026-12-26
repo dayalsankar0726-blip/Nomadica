@@ -15,7 +15,7 @@ export default async function UsersPage() {
     : await createServiceClient().from("admins").select("user_id, email, role, created_at").order("created_at");
   return (
     <>
-      <PageHeader title="People" subtitle="Who can sign in to this admin. Editors change content; owners can also add and remove people." />
+      <PageHeader title="People" subtitle="Who can sign in to this dashboard. Editors change products, pages, logos and banners; owners can also change website details and policies, delete things and manage people." />
       <UserManager me={admin.userId} people={data ?? []} />
     </>
   );

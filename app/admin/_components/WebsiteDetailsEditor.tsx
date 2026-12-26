@@ -1,10 +1,10 @@
 "use client";
-// Website details: contact, shop rules and collection order. One form, saved to Shopify.
+// Website details: contact, shop rules, payments and collection order. One form, saved to Shopify.
 // Every page of the website reads these, so the footer, bag, checkout, product pages and
 // policy pages always agree.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Box, Button, IconButton, InputAdornment, Paper, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import { Alert, Box, Button, FormControlLabel, IconButton, InputAdornment, Paper, Stack, Switch, TextField, Tooltip, Typography } from "@mui/material";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { SiteSettings } from "@/lib/settings/site-settings";
 import { saveSiteSettings } from "../settings-actions";
@@ -13,12 +13,14 @@ import { useEditorGuard } from "./useEditorGuard";
 type Form = {
   contact: Record<keyof SiteSettings["contact"], string>;
   rules: Record<keyof SiteSettings["rules"], string>;
+  payments: SiteSettings["payments"];
   collectionOrder: string[];
 };
 
 const toForm = (s: SiteSettings): Form => ({
   contact: Object.fromEntries(Object.entries(s.contact).map(([k, v]) => [k, v ?? ""])) as Form["contact"],
   rules: Object.fromEntries(Object.entries(s.rules).map(([k, v]) => [k, String(v)])) as Form["rules"],
+  payments: s.payments,
   collectionOrder: s.collectionOrder,
 });
 
@@ -73,6 +75,7 @@ export function WebsiteDetailsEditor({ initial, collections, canEdit }: {
     const payload = {
       contact: form.contact,
       rules: form.rules,
+      payments: form.payments,
       // Keep handles for collections this list can't see (e.g. Shopify unreachable), so nothing is lost.
       collectionOrder: collections ? ordered : form.collectionOrder,
     };
@@ -107,6 +110,19 @@ export function WebsiteDetailsEditor({ initial, collections, canEdit }: {
         <TextField label="Delivery time after dispatch (business days)" {...rule("deliveryDays")} helperText="A number or range, like 4–7" />
         <TextField label="Refund time (business days)" {...rule("refundDays")} helperText="A number or range, like 5–7" />
       </Section>
+
+      <Paper sx={{ p: { xs: 2, sm: 2.5 } }}>
+        <Typography component="h2" sx={{ fontWeight: 700, fontSize: 17 }}>Payments</Typography>
+        <FormControlLabel
+          sx={{ mt: 1 }}
+          control={<Switch checked={form.payments.cod} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, payments: { cod: e.target.checked } }))} />}
+          label="Offer cash on delivery"
+        />
+        <Typography sx={{ fontSize: 14, color: "text.secondary" }}>
+          When off, customers can only pay online, and the bag, product pages, footer and built-in FAQ stop mentioning cash on delivery. Orders already placed don&apos;t change.
+        </Typography>
+        {!form.payments.cod && <Alert severity="warning" sx={{ mt: 1.5 }}>Online payment (Razorpay) becomes the only way to order, so check it works first. If you saved your own FAQ or Terms text, update it too.</Alert>}
+      </Paper>
 
       <Section title="Contact details" help="Shown in the footer, the Contact page, order emails and policy pages. Leave a box empty to hide it.">
         <TextField label="Support email" type="email" required {...contact("supportEmail")} />

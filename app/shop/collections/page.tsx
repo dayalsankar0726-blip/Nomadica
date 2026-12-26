@@ -7,6 +7,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { getShopifyImageUrl } from '@/lib/images/shopifyImage';
 import { useSiteSettings } from '@/lib/settings/SiteSettingsProvider';
+import { bannerBackground, pageBanner } from '@/lib/settings/page-banners';
 import { sortByCollectionOrder } from '@/lib/settings/site-settings';
 
 export default function CollectionsPage() {
@@ -14,6 +15,7 @@ export default function CollectionsPage() {
   const { data, loading, error } = useApi(() => api.collections.list(), [attempt]);
   // Order set in the dashboard (Settings → Website details); others follow in Shopify's order.
   const { settings } = useSiteSettings();
+  const banner = pageBanner(settings.banners, 'collections');
 
   const collections = data?.collections?.edges?.map((edge: any) => edge.node) || [];
 
@@ -23,7 +25,7 @@ export default function CollectionsPage() {
     <div
       style={{
         minHeight: '100vh',
-        backgroundImage: "linear-gradient(#faf9f7a6, #faf9f7a6), url('/Map.jpg')",
+        backgroundImage: bannerBackground(settings.banners, 'collections'),
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         backgroundRepeat: 'no-repeat',
@@ -33,19 +35,21 @@ export default function CollectionsPage() {
       <div style={{ maxWidth: 'clamp(1400px, 92vw, 1720px)', margin: '0 auto' }}>
         {/* Header */}
         <div style={{ textAlign: 'left', marginBottom: 'clamp(2rem, 3.5vw, 3.5rem)' }}>
-          <p
-            style={{
-              fontFamily: "'Montserrat', sans-serif",
-              fontSize: 'clamp(0.75rem, 0.9vw, 0.875rem)',
-              letterSpacing: '0.22em',
-              textTransform: 'uppercase',
-              fontWeight: 600,
-              color: '#6B4E37',
-              marginBottom: '0.625rem',
-            }}
-          >
-            Curated Series
-          </p>
+          {banner.text && (
+            <p
+              style={{
+                fontFamily: "'Montserrat', sans-serif",
+                fontSize: 'clamp(0.75rem, 0.9vw, 0.875rem)',
+                letterSpacing: '0.22em',
+                textTransform: 'uppercase',
+                fontWeight: 600,
+                color: '#6B4E37',
+                marginBottom: '0.625rem',
+              }}
+            >
+              {banner.text}
+            </p>
+          )}
           <h1
             style={{
               fontFamily: "'Playfair Display', serif",
@@ -58,7 +62,7 @@ export default function CollectionsPage() {
               margin: 0,
             }}
           >
-            Discover by <br className="md:hidden" /> Collections
+            {banner.title}
           </h1>
         </div>
 
