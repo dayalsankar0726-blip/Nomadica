@@ -5,7 +5,7 @@
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { supabaseConfig } from './read';
+import { supabaseConfig } from './supabase-public';
 
 /** True when the Supabase settings are present, so the admin can work at all. */
 export function adminConfigured(): boolean {

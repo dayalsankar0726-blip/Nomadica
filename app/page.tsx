@@ -15,7 +15,7 @@ export const metadata: Metadata = constructMetadata({
 });
 
 // Sections are edited in /admin. Saving there expires the cached layout straight away
-// (see lib/content/read.ts); otherwise it is re-read at most once an hour.
+// (see lib/content/read.ts); otherwise it is re-read about once a minute.
 export default async function HomePage() {
   const sections = await getPageSections("home");
   return <HomeClient sections={sections} />;

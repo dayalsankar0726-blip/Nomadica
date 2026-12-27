@@ -5,6 +5,7 @@ import {
 } from '@/lib/content/sections';
 import { isSafeHref, safeHref, youTubeId } from '@/lib/content/links';
 import { getPageSections, getTravelVideos } from '@/lib/content/read';
+import { supabaseConfig } from '@/lib/content/supabase-public';
 import { bentoPlan } from '@/components/home/ProductLayoutSection';
 
 // Not signed in to the demo: the website reads the real content.
@@ -105,16 +106,31 @@ describe('reading content', () => {
     vi.unstubAllGlobals();
   });
 
-  it('uses the built-in layout when Supabase is not set up (production)', async () => {
+  it('reads the built-in Supabase project in production when the settings are missing', async () => {
     // In development the demo dashboard's memory is used instead (tests/unit/demo-catalog.test.ts).
     vi.stubEnv('NODE_ENV', 'production');
-    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+    // One setting alone must not be mixed with a built-in value.
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'other-project-key');
+    const fetchMock = vi.fn().mockImplementation(async () => new Response('[]'));
+    vi.stubGlobal('fetch', fetchMock);
     try {
       expect(await getPageSections('home')).toBe(DEFAULT_HOME_SECTIONS);
       expect(await getTravelVideos()).toBeNull();
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toMatch(/^https:\/\/[a-z]{20}\.supabase\.co\/rest\/v1\/sections/);
+      expect(init.headers.apikey).toMatch(/^sb_publishable_/); // Never the secret key.
+      expect(init.next.revalidate).toBe(60);
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('has no built-in connection outside production', () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', '');
+    expect(supabaseConfig()).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it('falls back when the request fails or returns nothing', async () => {

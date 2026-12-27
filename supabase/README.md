@@ -20,5 +20,7 @@
 
 7. Redeploy. Sign in at `/admin`, then click **Copy the current layout** once.
 
-Without these variables the website runs exactly as before (built-in layout and videos), and
-`/admin` explains that it isn't set up.
+The website itself only needs the address and the public key, and published builds have both
+built in (`lib/content/supabase-public.ts`), so any deployment shows what is saved in the
+dashboard within about a minute. `/admin` also needs `SUPABASE_SERVICE_ROLE_KEY`; without it the
+login page explains that the dashboard isn't switched on at that address.

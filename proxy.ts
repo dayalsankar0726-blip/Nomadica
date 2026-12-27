@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { supabaseConfig } from "./lib/content/supabase-public";
 import { getClientIp, rateLimit } from "./lib/rate-limit/sharedLimiter";
 
 /** /admin pages anyone may open: sign-in, password reset and the email link callback. */
@@ -42,8 +43,7 @@ export async function proxy(request: NextRequest) {
 }
 
 async function adminGate(request: NextRequest) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const cfg = supabaseConfig();
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_ADMIN_PATHS.some((p) => path === p || path.startsWith(p));
 
@@ -53,9 +53,9 @@ async function adminGate(request: NextRequest) {
   if (process.env.NODE_ENV !== "production" && request.cookies.get("nomadica_admin_demo")?.value === "1") return response;
   // Demo uploads, shown on the local website too (the route itself refuses in production).
   if (process.env.NODE_ENV !== "production" && request.nextUrl.pathname.startsWith("/admin/demo-media/")) return response;
-  if (!url || !anonKey) return response; // Pages show a "not set up" message.
+  if (!cfg) return response; // Pages show a "not set up" message.
 
-  const supabase = createServerClient(url, anonKey, {
+  const supabase = createServerClient(cfg.url, cfg.anonKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (list) => {
