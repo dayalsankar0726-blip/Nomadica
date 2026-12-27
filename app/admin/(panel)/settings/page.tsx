@@ -10,7 +10,7 @@ export default async function SettingsPage() {
   const shopify = demo ? "demo" : getAdminClient() ? "connected" : "missing";
   return (
     <>
-      <PageHeader title="Settings" subtitle="Your account, the footer links, the team and the Shopify connection." />
+      <PageHeader title="Settings" subtitle="Your account, the footer links, help and policy pages, the team and the Shopify connection." />
       <SettingsView email={admin.email} role={admin.role} demo={demo} shopify={shopify} />
     </>
   );

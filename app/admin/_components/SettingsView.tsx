@@ -2,7 +2,7 @@
 // Settings: the signed-in account, the Shopify connection and the access the Shopify app needs.
 import Link from "next/link";
 import { Box, Button, Chip, Paper, Stack, Typography } from "@mui/material";
-import { CheckCircle2, CircleAlert, KeyRound, Link2, Store, Users } from "lucide-react";
+import { CheckCircle2, CircleAlert, FileText, KeyRound, Link2, Store, Users } from "lucide-react";
 
 export const SHOPIFY_SCOPES: { scope: string; why: string }[] = [
   { scope: "read_products, write_products", why: "Products and collections pages" },
@@ -46,6 +46,10 @@ export function SettingsView({ email, role, demo, shopify }: { email: string; ro
         <Card icon={Link2} title="Footer links">
           <Typography sx={{ fontSize: 14, color: "text.secondary", mb: 2 }}>The link columns at the bottom of every page, for example to add a new collection. The header menu is fixed.</Typography>
           <Button component={Link} href="/admin/settings/footer-links" variant="outlined">Edit footer links</Button>
+        </Card>
+        <Card icon={FileText} title="Help & policy pages">
+          <Typography sx={{ fontSize: 14, color: "text.secondary", mb: 2 }}>The FAQ, shipping, return, privacy and terms pages on the website.</Typography>
+          <Button component={Link} href="/admin/pages" variant="outlined">Edit help &amp; policy pages</Button>
         </Card>
         {role === "owner" && (
           <Card icon={Users} title="People">

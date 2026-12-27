@@ -64,7 +64,7 @@ const GROUPS: { title: string; topics: Topic[] }[] = [
       { q: "How do I change the text under the footer logo or the badges on product pages?", a: <>In <A href="/admin/appearance">Logo &amp; banners</A>, under <b>Footer &amp; product page texts</b>. Empty a box to hide that text.</> },
       { q: "How do I show an offer at the top of the website?", a: <>In <A href="/admin/appearance">Logo &amp; banners</A>, switch on <b>Show the announcement bar</b>, write your message, add a link if you want one, and press <b>Save</b>.</> },
       { q: "How do I change the footer links?", a: <>Go to <A href="/admin/settings/footer-links">Settings → Footer links</A>, change the names or links, then press <b>Save footer links</b>. The header menu (Home, Shop, Journal, Inspiration, About) is fixed.</> },
-      { q: "How do I change the FAQ, shipping, return or privacy pages?", a: <>Go to <A href="/admin/pages">Help &amp; policy pages</A>, open the page, edit the text and press <b>Save</b>. Only an owner can change the policy pages.</> },
+      { q: "How do I change the FAQ, shipping, return or privacy pages?", a: <>Go to <A href="/admin/pages">Settings → Help &amp; policy pages</A>, open the page, edit the text and press <b>Save</b>. Only an owner can change the policy pages.</> },
       { q: "How do I change the shipping fee, return days or contact details?", a: <>Go to <A href="/admin/website-details">Website details</A>. A change there shows on every page that mentions it. Only an owner can do this.</> },
       { q: "How do I stop cash on delivery?", a: <>In <A href="/admin/website-details">Website details</A>, switch off <b>Offer cash on delivery</b> and save. Only an owner can do this.</> },
     ],

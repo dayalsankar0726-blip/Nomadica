@@ -28,7 +28,7 @@ export default async function PagesPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title="Help & policy pages"
-        subtitle="About, Sustainability, FAQ and your store policies (linked in the website footer). Saved in Shopify; until you save one, the website shows its built-in text."
+        subtitle="Sustainability, FAQ and your store policies. The About page has its own place in the side menu. Saved in Shopify; until you save one, the website shows its built-in text."
       />
       {missing && <Alert severity="warning" sx={{ mb: 2 }}>That page doesn&apos;t exist. Here is the list of pages you can edit.</Alert>}
       {!mode ? (
@@ -40,7 +40,7 @@ export default async function PagesPage({ searchParams }: { searchParams: Promis
         </Alert>
       ) : (
         <PagesList
-          rows={SITE_PAGES.map((def) => ({
+          rows={SITE_PAGES.filter((def) => def.key !== "about").map((def) => ({
             key: def.key,
             label: def.label,
             description: def.description,

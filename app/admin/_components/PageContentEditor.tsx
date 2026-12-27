@@ -103,11 +103,14 @@ export function PageContentEditor({ def, initial, builtIn, canEdit }: {
   return (
     <Box component="form" noValidate onSubmit={(e: React.FormEvent) => { e.preventDefault(); save(); }}>
       <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: 2.5, display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-        <Tooltip title="Back to help & policy pages">
-          <IconButton component={Link} href="/admin/pages" aria-label="Back to help and policy pages" sx={{ border: "1px solid #EAE2D7", borderRadius: 2.5 }}>
-            <ArrowLeft size={18} />
-          </IconButton>
-        </Tooltip>
+        {/* About is in the side menu, not in the help & policy list. */}
+        {def.key !== "about" && (
+          <Tooltip title="Back to help & policy pages">
+            <IconButton component={Link} href="/admin/pages" aria-label="Back to help and policy pages" sx={{ border: "1px solid #EAE2D7", borderRadius: 2.5 }}>
+              <ArrowLeft size={18} />
+            </IconButton>
+          </Tooltip>
+        )}
         <Box sx={{ flex: "1 1 220px", minWidth: 0 }}>
           <Typography component="h1" sx={{ fontWeight: 700, fontSize: 20, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {def.label}
